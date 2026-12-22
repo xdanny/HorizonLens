@@ -161,6 +161,33 @@ public final class OnboardingFlowModel: ObservableObject {
         }
     }
 
+    public func quickConnectMacOSCalendar() async {
+        selectProvider(.macOSEventKit)
+        step = .authorization
+        await authorize()
+    }
+
+    public func selectAllCalendars() {
+        let allIDs = Set(calendars.map(\.id))
+        selectedCalendarIDs = allIDs
+        Task { await app.setCalendarsSelected(allIDs) }
+    }
+
+    public func deselectAllCalendars() {
+        selectedCalendarIDs = []
+        Task { await app.setCalendarsSelected([]) }
+    }
+
+    private static func defaultPreselectedCalendarIDs(from calendars: [CalendarModel]) -> Set<String> {
+        let excludedTerms = ["birthday", "birthdays", "holiday", "holidays", "siri suggestions"]
+        let filtered = calendars.filter { calendar in
+            let lowered = calendar.title.lowercased()
+            return !excludedTerms.contains(where: { lowered.contains($0) })
+        }
+        let chosen = filtered.isEmpty ? calendars : filtered
+        return Set(chosen.map(\.id))
+    }
+
     public func authorize() async {
         authTask?.cancel()
         authGeneration &+= 1
@@ -220,7 +247,15 @@ public final class OnboardingFlowModel: ObservableObject {
         switch result {
         case .success:
             selectedProvider = provider
-            selectedCalendarIDs = Set(app.selectedCalendarIDs)
+            let liveIDs = Set(app.calendars.map(\.id))
+            var selected = Set(app.selectedCalendarIDs).intersection(liveIDs)
+            if selected.isEmpty && !app.calendars.isEmpty {
+                selected = Self.defaultPreselectedCalendarIDs(from: app.calendars)
+                await app.setCalendarsSelected(selected)
+                guard generation == authGeneration else { return false }
+                if Task.isCancelled { return true }
+            }
+            selectedCalendarIDs = selected
             step = .calendarSelection
             return false
         case .failure(let message):
@@ -302,14 +337,14 @@ struct OnboardingView: View {
     let onDone: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             progressHeader
             content
             Spacer(minLength: 0)
             footer
         }
-        .padding(28)
-        .frame(minWidth: 660, minHeight: 570)
+        .padding(24)
+        .frame(minWidth: 500, minHeight: 420)
     }
 
     private var progressHeader: some View {
@@ -350,10 +385,34 @@ struct OnboardingView: View {
     private var content: some View {
         switch flow.step {
         case .welcome:
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Your meetings, without the noise.")
-                Text("Choose a calendar source, select calendars, and make Horizon Lens yours.")
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 52, height: 52)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your next meeting, without the clutter.")
+                            .font(.headline)
+                        Text("Connect macOS Calendar to show upcoming meetings in your notch and join calls in one click. Stays hidden when your schedule is clear.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if flow.app.isCalendarProviderAvailable(.googleCalendar) {
+                    Button("Use Google Calendar directly instead…") {
+                        flow.selectProvider(.googleCalendar)
+                        flow.advance()
+                    }
+                    .buttonStyle(.link)
+                } else {
+                    Text("Tip: iCloud, Google, and Exchange calendars already added in System Settings → Internet Accounts work automatically with macOS Calendar.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let error = flow.authorizationError {
+                    Text(error).foregroundStyle(.red)
+                }
             }
         case .calendarSource:
             VStack(alignment: .leading, spacing: 10) {
@@ -439,15 +498,27 @@ struct OnboardingView: View {
                 Button("Back") { flow.back() }
             }
             Spacer()
-            if flow.step == .success {
+            if flow.step == .welcome {
+                Button(flow.isAuthorizing ? "Connecting…" : "Connect macOS Calendar") {
+                    Task { await flow.quickConnectMacOSCalendar() }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(flow.isAuthorizing)
+                .keyboardShortcut(.defaultAction)
+            } else if flow.step == .success {
                 Button("Done", role: .cancel) { onDone() }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
             } else if flow.step == .authorization {
                 EmptyView()
             } else {
-                Button(flow.step == .essentials ? "Start using" : "Continue") {
+                Button(flow.step == .essentials ? "Start Using HorizonLens" : "Continue") {
+                    let wasEssentials = flow.step == .essentials
                     flow.advance()
+                    if wasEssentials && flow.step == .success {
+                        flow.app.retryFromUI()
+                        onDone()
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!flow.canContinue)
@@ -473,33 +544,49 @@ private struct CalendarSelectionContent: View {
     @ObservedObject var flow: OnboardingFlowModel
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(sources, id: \.self) { source in
-                    Section(header: Text(source)) {
-                        ForEach(flow.calendars.filter { $0.source == source }, id: \.id) { calendar in
-                            Toggle(isOn: Binding(
-                                get: { flow.selectedCalendarIDs.contains(calendar.id) },
-                                set: { flow.toggleCalendar(calendar.id, selected: $0) }
-                            )) {
-                                HStack {
-                                    Circle()
-                                        .fill(Color(
-                                            red: calendar.color.red,
-                                            green: calendar.color.green,
-                                            blue: calendar.color.blue,
-                                            opacity: calendar.color.alpha
-                                        ))
-                                        .frame(width: 10, height: 10)
-                                    Text(calendar.title)
+        VStack(alignment: .leading, spacing: 10) {
+            if !flow.calendars.isEmpty {
+                HStack {
+                    Text("\(flow.selectedCalendarIDs.count) of \(flow.calendars.count) selected")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Select All") { flow.selectAllCalendars() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                    Button("Deselect All") { flow.deselectAllCalendars() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(sources, id: \.self) { source in
+                        Section(header: Text(source).font(.caption).foregroundStyle(.secondary)) {
+                            ForEach(flow.calendars.filter { $0.source == source }, id: \.id) { calendar in
+                                Toggle(isOn: Binding(
+                                    get: { flow.selectedCalendarIDs.contains(calendar.id) },
+                                    set: { flow.toggleCalendar(calendar.id, selected: $0) }
+                                )) {
+                                    HStack {
+                                        Circle()
+                                            .fill(Color(
+                                                red: calendar.color.red,
+                                                green: calendar.color.green,
+                                                blue: calendar.color.blue,
+                                                opacity: calendar.color.alpha
+                                            ))
+                                            .frame(width: 10, height: 10)
+                                        Text(calendar.title)
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if flow.calendars.isEmpty {
-                    Text("No calendars are available yet. Choose a different source or retry authorization.")
-                        .foregroundStyle(.secondary)
+                    if flow.calendars.isEmpty {
+                        Text("No calendars are available yet. Choose a different source or retry authorization.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
         }

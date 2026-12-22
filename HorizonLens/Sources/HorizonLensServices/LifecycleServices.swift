@@ -1,3 +1,4 @@
+@preconcurrency import EventKit
 @preconcurrency import Foundation
 @preconcurrency import Network
 import AppKit
@@ -10,6 +11,7 @@ public enum LifecycleEvent: String, Equatable, Sendable {
     case calendarDayChanged
     case clockOrTimezoneChanged
     case networkBecameUsable
+    case calendarStoreChanged
 }
 
 @MainActor
@@ -91,6 +93,7 @@ public final class LifecycleObserver {
         observe(NSWorkspace.didWakeNotification, center: NSWorkspace.shared.notificationCenter, event: .wake)
         observe(NSNotification.Name.NSSystemClockDidChange, event: .clockOrTimezoneChanged)
         observe(NSNotification.Name.NSSystemTimeZoneDidChange, event: .clockOrTimezoneChanged)
+        observe(NSNotification.Name.EKEventStoreChanged, event: .calendarStoreChanged)
         let startedGeneration = generation
         network.start { [weak self] status in
             Task { @MainActor in
@@ -123,6 +126,7 @@ public final class LifecycleObserver {
                 case .wake: await self?.didWake()
                 case .clockOrTimezoneChanged: await self?.clockOrTimezoneDidChange()
                 case .calendarDayChanged: await self?.calendarDayDidChange()
+                case .calendarStoreChanged: await self?.calendarStoreDidChange()
                 case .networkBecameUsable: break
                 }
             }
@@ -160,6 +164,11 @@ public final class LifecycleObserver {
     public func clockOrTimezoneDidChange() async {
         guard !stopped else { return }
         await handler.handle(.clockOrTimezoneChanged)
+    }
+
+    public func calendarStoreDidChange() async {
+        guard !stopped else { return }
+        await handler.handle(.calendarStoreChanged)
     }
 
     public func checkCalendarDay(now: Date, calendar: Calendar = .current) async {

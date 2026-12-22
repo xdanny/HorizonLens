@@ -1,7 +1,7 @@
 @preconcurrency import Foundation
 import AppKit
 import HorizonLensCore
-import UserNotifications
+@preconcurrency import UserNotifications
 
 public enum AppMessage: Equatable, Sendable {
     case meeting(MeetingOpeningMessage)

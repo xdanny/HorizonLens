@@ -38,7 +38,16 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
     }
 
     /// Called after the composition root has installed its status item and observers.
+    /// After setup is finished, cold launches stay quiet in the menu bar and notch.
     func presentInitialWindow() {
+        guard !isDemo else { return }
+        if !app.onboardingCompleted {
+            showOnboarding()
+        }
+    }
+
+    /// Called when the user explicitly reopens HorizonLens from Finder or Spotlight.
+    func presentReopenWindow() {
         guard !isDemo else { return }
         if app.onboardingCompleted { showSettings() }
         else { showOnboarding() }
@@ -94,8 +103,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                     self?.onboardingController?.close()
                 })
             )
-            let window = makeWindow(title: "Welcome to HorizonLens", size: NSSize(width: 700, height: 620))
-            window.minSize = NSSize(width: 660, height: 570)
+            let window = makeWindow(title: "Set Up HorizonLens", size: NSSize(width: 520, height: 440))
+            window.minSize = NSSize(width: 500, height: 420)
             window.delegate = self
             window.contentViewController = hosting
             let controller = NSWindowController(window: window)

@@ -5,8 +5,9 @@ import HorizonLensCore
 @MainActor
 final class StatusBarController: NSObject {
     static let stackedHeight: CGFloat = 22
+    static let iconOnlyWidth: CGFloat = 28
     static let minimumWidth: CGFloat = 60
-    static let maximumWidth: CGFloat = 180
+    static let maximumWidth: CGFloat = 150
 
     let statusItem: NSStatusItem
     var stackedHost: StatusBarStackedHostView?
@@ -82,16 +83,20 @@ final class StatusBarController: NSObject {
         button.setAccessibilityValue(nil)
 
         let icon = statusImage(for: presentation.icon, visibleTitle: !presentation.title.isEmpty)
-        let displayTitle = presentation.title.isEmpty ? "HorizonLens" : presentation.title
-        let width = Self.intrinsicWidth(
-            title: displayTitle,
-            time: presentation.time,
-            stacked: stacked,
-            hasIcon: icon != nil
-        )
+        let suppressTextForIsland = app.settings.value(for: .islandEnabled)
+            && !app.settings.value(for: .showStatusBarTextWithIsland)
+        let iconOnly = suppressTextForIsland || (presentation.title.isEmpty && presentation.time.isEmpty)
+        let width: CGFloat = iconOnly
+            ? Self.iconOnlyWidth
+            : Self.intrinsicWidth(
+                title: presentation.title,
+                time: presentation.time,
+                stacked: stacked,
+                hasIcon: icon != nil
+            )
         statusItem.length = width
         let contentWidth = max(1, width - 8)
-        if !stacked {
+        if !stacked || iconOnly {
             stackedHost?.removeFromSuperview()
             stackedHost = nil
             stackedWidthConstraint = nil
@@ -111,7 +116,12 @@ final class StatusBarController: NSObject {
             )
         ], forKey: "accessibilityCustomActions")
 
-        if stacked {
+        if iconOnly {
+            button.title = ""
+            button.attributedTitle = NSAttributedString(string: "")
+            button.image = icon ?? fallbackImage()
+            button.imagePosition = .imageOnly
+        } else if stacked {
             let hostedView = StatusBarStackedView(presentation: presentation, width: contentWidth)
             if let host = stackedHost {
                 stackedWidthConstraint?.constant = contentWidth
@@ -138,9 +148,9 @@ final class StatusBarController: NSObject {
             var pieces: [String] = []
             if !presentation.title.isEmpty { pieces.append(presentation.title) }
             if !presentation.time.isEmpty { pieces.append(presentation.time) }
-            if pieces.isEmpty { pieces.append("HorizonLens") }
             button.attributedTitle = Self.attributedTitle(pieces.joined(separator: " · "))
             button.image = icon
+            button.imagePosition = icon == nil ? .noImage : .imageLeading
         }
         button.toolTip = Self.tooltip(for: presentation)
         demoMenuItem?.title = app.demoMode ? "Demo Mode: On" : "Demo Mode: Off"
@@ -225,6 +235,7 @@ final class StatusBarController: NSObject {
         menu.addItem(NSMenuItem(title: "Toggle Island", action: #selector(toggleFromMenu), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "New Meeting", action: #selector(newMeetingFromMenu), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Open Clipboard Link", action: #selector(clipboardFromMenu), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Refresh Calendars", action: #selector(refreshFromMenu), keyEquivalent: "r"))
         let demoItem = NSMenuItem(title: app.demoMode ? "Demo Mode: On" : "Demo Mode: Off", action: #selector(demoFromMenu), keyEquivalent: "")
         demoMenuItem = demoItem
         menu.addItem(demoItem)
@@ -247,6 +258,9 @@ final class StatusBarController: NSObject {
     }
     @objc private func clipboardFromMenu(_ sender: Any) {
         app.openClipboardFromUI()
+    }
+    @objc private func refreshFromMenu(_ sender: Any) {
+        app.retryFromUI()
     }
     @objc private func demoFromMenu(_ sender: Any) {
         app.setDemoModeFromUI(!app.demoMode)

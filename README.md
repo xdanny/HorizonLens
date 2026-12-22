@@ -27,16 +27,50 @@ Calendar popups and cluttered menu bars pull you out of flow. HorizonLens keeps 
 
 ---
 
-## Getting Started
+## Install on macOS
 
 ### Requirements
 
 - **macOS 12 Monterey or later** *(macOS 26 Tahoe for native Liquid Glass; translucent vibrancy on macOS 12–15)*
-- **Xcode / Swift toolchain** *(to build from source)*
+- **Xcode Command Line Tools** *(for building locally: `xcode-select --install`)*
 
-### 1. Try Demo Mode First (No Permissions Needed)
+### Option 1: One-Line Clean Install *(Recommended)*
 
-Want to see how the Island feels before connecting your calendar? Launch Demo Mode with realistic sample meetings:
+Builds an optimized release binary natively on your Mac, signs it cleanly (no Gatekeeper quarantine prompt), installs `HorizonLens.app` to `/Applications`, registers it with macOS LaunchServices, and opens it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xdanny/HorizonLens/main/scripts/install.sh | bash
+```
+
+Prefer installing into `~/Applications` without administrator permissions, or want to try Demo Mode right away?
+
+```bash
+# Install to ~/Applications (no sudo)
+curl -fsSL https://raw.githubusercontent.com/xdanny/HorizonLens/main/scripts/install.sh | bash -s -- --user
+
+# Install and launch in Demo Mode (sample meetings, no calendar permissions needed)
+curl -fsSL https://raw.githubusercontent.com/xdanny/HorizonLens/main/scripts/install.sh | bash -s -- --demo
+```
+
+### Option 2: Download a `.dmg` (When Published on GitHub Releases)
+
+1. Download `HorizonLens-<version>-universal.dmg` from [GitHub Releases](https://github.com/xdanny/HorizonLens/releases).
+2. Open the `.dmg` and drag **HorizonLens.app** into **Applications**.
+3. Open **HorizonLens** from `/Applications` or Spotlight.
+
+> **First open on unsigned releases:** If macOS reports that HorizonLens is from an unidentified developer, right-click **HorizonLens.app** in `/Applications` → **Open** (or allow it once under **System Settings → Privacy & Security → Open Anyway**).
+
+### Option 3: Install or Try From a Local Clone
+
+```bash
+git clone https://github.com/xdanny/HorizonLens.git
+cd HorizonLens
+
+# Clean release install into /Applications (pass --user for ~/Applications, --no-launch to skip opening)
+./scripts/install.sh
+```
+
+Want to preview the Island without installing or granting calendar permissions first?
 
 ```bash
 cd HorizonLens
@@ -45,26 +79,37 @@ cd HorizonLens
 
 Hover over the resting notch or pill (or click the menu bar icon) to explore the expanded Island, switch meetings in the agenda, and try keyboard navigation.
 
-### 2. Build & Install HorizonLens
+### Packaging & Publishing a `.dmg` Locally
 
-Build a signed `HorizonLens.app` bundle:
+To build a distributable drag-to-Applications `.dmg`, `.zip`, and `SHA256SUMS.txt` on your Mac (no CI runners needed):
 
 ```bash
 cd HorizonLens
-./scripts/build-app.sh
+./scripts/package-dmg.sh --release --universal
 ```
 
-Then copy `HorizonLens/build/HorizonLens.app` into `/Applications` and open it.
+Pass `--sign-identity "Developer ID Application: ..."` and `--notarize` (with `APPLE_NOTARY_KEYCHAIN_PROFILE` or `APPLE_ID` + `APPLE_TEAM_ID` + `APPLE_APP_SPECIFIC_PASSWORD`) to sign and notarize for public distribution. You can then publish the files in `HorizonLens/dist/` directly with `gh release create v1.0.0 HorizonLens/dist/*`.
 
-### 3. First-Time Setup
+### First-Time Setup & Permissions
 
 When you launch HorizonLens normally, a short guided setup walks you through:
 
-1. **Choose a calendar source** — Pick **macOS Calendar** (Apple Calendar, iCloud, Exchange, or any account already added to macOS) or **Google Calendar**.
+1. **Choose a calendar source** — Pick **macOS Calendar** (Apple Calendar, iCloud, Exchange, or any account already added to macOS) or **Google Calendar**, then allow calendar access when macOS prompts.
 2. **Pick your calendars** — Select which calendars HorizonLens should watch.
-3. **Configure essentials** — Turn on upcoming-meeting notifications, optional Launch at Login, and your preferred display mode.
+3. **Configure essentials** — Turn on upcoming-meeting notifications, optional **Launch at Login** *(managed via macOS Login Items)*, and your preferred display mode.
 
-> **Using Google Calendar directly?** Configure a Google OAuth client ID in your app configuration before selecting Google Calendar in onboarding. If you already sync Google through macOS System Settings → Internet Accounts, simply choose **macOS Calendar** — no OAuth setup required.
+> **Using Google Calendar directly?** Configure a Google OAuth client ID in your app configuration before selecting Google Calendar in onboarding. If you already sync Google through macOS **System Settings → Internet Accounts**, simply choose **macOS Calendar** — no OAuth setup required.
+
+### Clean Uninstall
+
+Remove HorizonLens cleanly from `/Applications` and `~/Applications`:
+
+```bash
+./scripts/uninstall.sh
+
+# Also delete saved preferences, caches, and local app state
+./scripts/uninstall.sh --purge-data
+```
 
 ---
 

@@ -18,6 +18,7 @@ struct MenuBarSettingsTab: View {
                     }
                 }
                 Toggle("Fuse resting notch with bezel", isOn: settingsBinding(app, .useMatteBlackRestingNotch))
+                Toggle("Hide notch wings when clear", isOn: settingsBinding(app, .hideRestingNotchWhenIdle))
                 Toggle("Expand Island on hover", isOn: settingsBinding(app, .islandHoverToExpand))
                 Picker("Hover delay", selection: settingsBinding(app, .islandHoverDelayMs)) {
                     ForEach([100, 180, 300, 500], id: \.self) { delay in
@@ -27,6 +28,7 @@ struct MenuBarSettingsTab: View {
                 Toggle("Hide Island in full screen", isOn: settingsBinding(app, .hideIslandInFullScreen))
             }
             Section(header: Text("Status Bar")) {
+                Toggle("Show meeting text in menu bar while Island is active", isOn: settingsBinding(app, .showStatusBarTextWithIsland))
                 Picker("Icon", selection: settingsBinding(app, .eventTitleIconFormat)) {
                     ForEach(EventTitleIconFormat.allCases, id: \.self) { format in
                         Text(format.displayName).tag(format)

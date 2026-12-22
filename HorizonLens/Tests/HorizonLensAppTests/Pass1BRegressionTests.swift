@@ -47,6 +47,19 @@ final class Pass1BRegressionTests: XCTestCase {
         let host = StatusBarStackedHostView(frame: NSRect(x: 0, y: 0, width: 160, height: 22))
         XCTAssertNil(host.hitTest(.zero))
         XCTAssertLessThanOrEqual(StatusBarStackedView.height, 22)
+
+        fixture.settings.set(true, for: .islandEnabled)
+        status.render()
+        XCTAssertEqual(status.statusItem.length, StatusBarController.iconOnlyWidth, "Status bar should stay icon-only by default while Island is enabled")
+        XCTAssertEqual(status.statusItem.button?.attributedTitle.string, "")
+        XCTAssertNil(status.stackedHost)
+
+        fixture.settings.set(false, for: .islandEnabled)
+        fixture.app.updateEventSnapshot([])
+        status.render()
+        XCTAssertEqual(status.statusItem.length, StatusBarController.iconOnlyWidth)
+        XCTAssertEqual(status.statusItem.button?.attributedTitle.string, "")
+        XCTAssertNotNil(status.statusItem.button?.image)
         status.stop()
         await fixture.app.stop()
     }

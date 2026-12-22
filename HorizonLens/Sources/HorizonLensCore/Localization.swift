@@ -18,10 +18,39 @@ public final class LocalizationService {
         self.language = language
         self.preferredLanguages = preferredLanguages ?? Locale.preferredLanguages
         if bundle == .main {
-            searchBundles = bundle == Bundle.module ? [bundle] : [bundle, Bundle.module]
+            var candidates: [Bundle] = [bundle]
+            if let packaged = Self.packagedResourceBundle(for: bundle), packaged != bundle {
+                candidates.append(packaged)
+            } else if !Self.hasLocalizableStrings(in: bundle), Bundle.module != bundle {
+                candidates.append(Bundle.module)
+            }
+            searchBundles = candidates
         } else {
             searchBundles = [bundle]
         }
+    }
+
+    private static func packagedResourceBundle(for mainBundle: Bundle) -> Bundle? {
+        let bundleName = "HorizonLens_HorizonLensCore.bundle"
+        let candidateURLs = [
+            mainBundle.resourceURL?.appendingPathComponent(bundleName),
+            mainBundle.bundleURL.appendingPathComponent(bundleName)
+        ]
+        for url in candidateURLs {
+            if let url, let found = Bundle(url: url) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private static func hasLocalizableStrings(in bundle: Bundle) -> Bool {
+        bundle.path(
+            forResource: "Localizable",
+            ofType: "strings",
+            inDirectory: nil,
+            forLocalization: "en"
+        ) != nil
     }
 
     /// The bundle localization used for an explicit language. In particular, Ukrainian is `uk`,

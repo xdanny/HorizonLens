@@ -32,25 +32,25 @@ public final class NSWorkspaceAdapter: WorkspaceOpening {
         case .systemDefault, .nativeScheme:
             return workspace.open(url) ? .opened : .failed
         case .application(let bundleID, let activation, let recentItems):
-            return await openApplication(
+            return await openURL(
+                url,
                 bundleID: bundleID,
                 activation: activation,
                 recentItems: recentItems,
-                fallbackURL: nil
+                fallbackToDefault: false
             )
         case .browser(let browser):
             if browser.path.isEmpty {
                 return workspace.open(url) ? .opened : .failed
             }
             if browser.path.lowercased().hasSuffix(".app") {
-                let result = await openApplication(
-                    bundleID: nil,
+                return await openURL(
+                    url,
                     applicationURL: URL(fileURLWithPath: browser.path),
                     activation: true,
                     recentItems: true,
-                    fallbackURL: url
+                    fallbackToDefault: true
                 )
-                return result
             }
             return await openExecutable(url: url, browser: browser)
         case .executable(let path, _):
@@ -93,37 +93,32 @@ public final class NSWorkspaceAdapter: WorkspaceOpening {
         return true
     }
 
-    private func openApplication(
+    private func openURL(
+        _ url: URL,
         bundleID: String? = nil,
         applicationURL: URL? = nil,
         activation: Bool,
         recentItems: Bool,
-        fallbackURL: URL?
+        fallbackToDefault: Bool
     ) async -> WorkspaceOpenResult {
         let appURL = applicationURL
             ?? (bundleID.flatMap { workspace.urlForApplication(withBundleIdentifier: $0) })
-        guard let appURL else {
-            if let fallbackURL { return await fallback(to: fallbackURL) }
+        guard let appURL, fileManager.fileExists(atPath: appURL.path) else {
+            if fallbackToDefault { return await fallback(to: url) }
             return .failed
         }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = activation
+        configuration.addsToRecentItems = recentItems
         let opened: Bool
-        if #available(macOS 13.0, *) {
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = activation
-            configuration.addsToRecentItems = recentItems
-            do {
-                try await workspace.open(appURL, configuration: configuration)
-                opened = true
-            } catch {
-                opened = false
-            }
-        } else {
-            // The classic open API is the safe macOS 12 fallback; it uses the normal
-            // activation and recent-items behavior without deprecated option constants.
-            opened = workspace.open(appURL)
+        do {
+            _ = try await workspace.open([url], withApplicationAt: appURL, configuration: configuration)
+            opened = true
+        } catch {
+            opened = false
         }
         if opened { return .opened }
-        if let fallbackURL { return await fallback(to: fallbackURL) }
+        if fallbackToDefault { return await fallback(to: url) }
         return .failed
     }
 
