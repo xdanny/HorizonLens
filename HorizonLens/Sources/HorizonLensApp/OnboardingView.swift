@@ -46,6 +46,7 @@ public final class OnboardingFlowModel: ObservableObject {
 
     public let app: AppController
     public let hotkeys: GlobalHotkeyManager
+    public var onAuthorizationFinished: (() -> Void)?
 
     private var authTask: Task<Bool, Never>?
     private var authGeneration: UInt64 = 0
@@ -94,12 +95,12 @@ public final class OnboardingFlowModel: ObservableObject {
     public var canContinue: Bool {
         switch step {
         case .welcome:
-            return true
+            return !isAuthorizing
         case .essentials:
             return customMeetingURLValidationMessage == nil
         case .calendarSource:
             guard let selectedProvider else { return false }
-            return app.isCalendarProviderAvailable(selectedProvider)
+            return app.isCalendarProviderAvailable(selectedProvider) && !isAuthorizing
         case .authorization, .success:
             return false
         case .calendarSelection:
@@ -144,12 +145,14 @@ public final class OnboardingFlowModel: ObservableObject {
         case .calendarSelection:
             guard canContinue else { return }
             applySuggestedCreateMeetingServiceIfNeeded()
+            app.applyCalendarsSelectedSynchronously(selectedCalendarIDs)
             step = .essentials
         case .essentials:
             guard customMeetingURLValidationMessage == nil else {
                 completionError = customMeetingURLValidationMessage
                 return
             }
+            app.applyCalendarsSelectedSynchronously(selectedCalendarIDs)
             guard app.completeOnboarding() else {
                 completionError = "Select at least one calendar from the live inventory."
                 return
@@ -169,9 +172,9 @@ public final class OnboardingFlowModel: ObservableObject {
             step = .welcome
         case .authorization:
             cancelAuthorization()
-            step = .calendarSource
+            step = .welcome
         case .calendarSelection:
-            step = .calendarSource
+            step = .welcome
         case .essentials:
             step = .calendarSelection
         case .welcome, .success:
@@ -181,18 +184,28 @@ public final class OnboardingFlowModel: ObservableObject {
 
     public func quickConnectMacOSCalendar() async {
         selectProvider(.macOSEventKit)
-        step = .authorization
+        await authorize()
+    }
+
+    public func connectSelectedProvider() async {
+        guard let selectedProvider, app.isCalendarProviderAvailable(selectedProvider) else {
+            authorizationError = selectedProvider.flatMap(providerUnavailableReason)
+                ?? "Choose an available calendar source."
+            return
+        }
         await authorize()
     }
 
     public func selectAllCalendars() {
         let allIDs = Set(calendars.map(\.id))
         selectedCalendarIDs = allIDs
+        app.applyCalendarsSelectedSynchronously(allIDs)
         Task { await app.setCalendarsSelected(allIDs) }
     }
 
     public func deselectAllCalendars() {
         selectedCalendarIDs = []
+        app.applyCalendarsSelectedSynchronously([])
         Task { await app.setCalendarsSelected([]) }
     }
 
@@ -249,6 +262,7 @@ public final class OnboardingFlowModel: ObservableObject {
             }
             isAuthorizing = false
             authTask = nil
+            onAuthorizationFinished?()
         }
     }
 
@@ -265,13 +279,21 @@ public final class OnboardingFlowModel: ObservableObject {
         switch result {
         case .success:
             selectedProvider = provider
+            if app.calendars.isEmpty {
+                await app.refresh()
+                guard generation == authGeneration else { return false }
+                if Task.isCancelled { return true }
+            }
             let liveIDs = Set(app.calendars.map(\.id))
             var selected = Set(app.selectedCalendarIDs).intersection(liveIDs)
             if selected.isEmpty && !app.calendars.isEmpty {
                 selected = Self.defaultPreselectedCalendarIDs(from: app.calendars)
+                app.applyCalendarsSelectedSynchronously(selected)
                 await app.setCalendarsSelected(selected)
                 guard generation == authGeneration else { return false }
                 if Task.isCancelled { return true }
+            } else {
+                app.applyCalendarsSelectedSynchronously(selected)
             }
             selectedCalendarIDs = selected
             step = .calendarSelection
@@ -283,6 +305,7 @@ public final class OnboardingFlowModel: ObservableObject {
                 let permission = await app.calendarPermissionState()
                 showsCalendarPrivacySettings = permission == .denied || permission == .restricted
             }
+            step = .authorization
             return false
         case .cancelled:
             return true
@@ -310,8 +333,6 @@ public final class OnboardingFlowModel: ObservableObject {
         isAuthorizing = false
         Task { [weak self] in
             guard let self, self.authGeneration == generation else { return }
-            // Restore now, then repeat after the cancelled provider exits. The
-            // generation check prevents an older rollback winning a newer attempt.
             await self.restoreProvider(previousProvider)
             if let cancelledTask { _ = await cancelledTask.value }
             guard self.authGeneration == generation else { return }
@@ -345,6 +366,7 @@ public final class OnboardingFlowModel: ObservableObject {
     public func toggleCalendar(_ id: String, selected: Bool) {
         if selected { selectedCalendarIDs.insert(id) }
         else { selectedCalendarIDs.remove(id) }
+        app.applyCalendarsSelectedSynchronously(selectedCalendarIDs)
         Task { await app.setCalendarSelected(id, selected: selected) }
     }
 
@@ -428,137 +450,262 @@ public final class OnboardingFlowModel: ObservableObject {
     }
 }
 
+// MARK: - Tahoe Liquid Glass Onboarding View
+
 @MainActor
 struct OnboardingView: View {
     @ObservedObject var flow: OnboardingFlowModel
     let onDone: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            progressHeader
-            content
-            Spacer(minLength: 0)
-            footer
-        }
-        .padding(24)
-        .frame(minWidth: 500, minHeight: 420)
-    }
+        ZStack {
+            OnboardingBackdrop()
+            VStack(spacing: 0) {
+                stepBar
+                    .padding(.top, 18)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 16)
 
-    private var progressHeader: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                ForEach(OnboardingProgressStage.allCases, id: \.self) { stage in
-                    let stages = OnboardingProgressStage.allCases
-                    let currentIndex = stages.firstIndex(of: currentStage) ?? 0
-                    let completed = flow.step == .success
-                        || (stages.firstIndex(of: stage) ?? stages.count) < currentIndex
-                    VStack(alignment: .leading, spacing: 4) {
-                        Image(systemName: completed
-                            ? "checkmark.circle.fill"
-                            : (stage == currentStage ? "circle.fill" : "circle"))
-                            .font(.system(size: 9))
-                            .foregroundStyle(completed || stage == currentStage ? Color.accentColor : Color.secondary)
-                        Text(stage.rawValue).font(.caption2)
-                    }
-                    if stage != OnboardingProgressStage.allCases.last {
-                        Rectangle().fill(Color.secondary.opacity(0.35)).frame(height: 1)
+                Group {
+                    switch flow.step {
+                    case .welcome:
+                        welcomeStep
+                    case .calendarSource:
+                        calendarSourceStep
+                    case .authorization:
+                        authorizationStep
+                    case .calendarSelection:
+                        CalendarSelectionContent(flow: flow)
+                    case .essentials:
+                        EssentialsContent(flow: flow)
+                    case .success:
+                        successStep
                     }
                 }
+                .padding(.horizontal, 28)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .transition(.opacity)
+
+                if let error = flow.completionError {
+                    Text(error)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 28)
+                        .padding(.bottom, 8)
+                }
+
+                Divider()
+                    .opacity(0.45)
+
+                footer
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 16)
             }
-            Text(title(for: flow.step)).font(.title2.bold())
+        }
+        .frame(minWidth: 500, minHeight: 480)
+        .animation(reduceMotion ? .linear(duration: 0.12) : .easeInOut(duration: 0.22), value: flow.step)
+    }
+
+    private var activeSegmentIndex: Int {
+        switch flow.step {
+        case .welcome, .calendarSource, .authorization: return 0
+        case .calendarSelection: return 1
+        case .essentials, .success: return 2
         }
     }
 
-    private var currentStage: OnboardingProgressStage {
-        switch flow.step {
-        case .welcome: return .welcome
-        case .calendarSource, .authorization: return .sourceAuthorization
-        case .calendarSelection: return .calendarSelection
-        case .essentials, .success: return .essentials
+    private var stepBar: some View {
+        HStack(spacing: 8) {
+            ForEach(0..<3, id: \.self) { index in
+                Capsule(style: .continuous)
+                    .fill(index <= activeSegmentIndex ? Color.accentColor : Color.primary.opacity(0.12))
+                    .frame(height: 3.5)
+            }
         }
+        .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private var content: some View {
-        switch flow.step {
-        case .welcome:
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 14) {
-                    Image(nsImage: NSApp.applicationIconImage)
-                        .resizable()
-                        .frame(width: 52, height: 52)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Your next meeting, without the clutter.")
-                            .font(.headline)
-                        Text("Connect your calendar to see upcoming meetings in your notch or menu bar, and join calls in one click. Stays quiet when your schedule is clear.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if flow.app.isCalendarProviderAvailable(.googleCalendar) {
-                    Button("Use Google Calendar directly instead…") {
-                        flow.selectProvider(.googleCalendar)
-                        flow.advance()
-                    }
-                    .buttonStyle(.link)
-                } else {
-                    Text("Tip: iCloud, Google, and Exchange calendars already added in System Settings → Internet Accounts work automatically with macOS Calendar.")
-                        .font(.caption)
+    // MARK: Step 1 — Welcome
+
+    private var welcomeStep: some View {
+        VStack(spacing: 20) {
+            Spacer(minLength: 4)
+            VStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 72, height: 72)
+                    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                    .accessibilityHidden(true)
+
+                VStack(spacing: 5) {
+                    Text("HorizonLens")
+                        .font(.system(size: 25, weight: .bold))
+                        .tracking(-0.5)
+                    Text("Your next meeting, floating quietly on Liquid Glass.")
+                        .font(.system(size: 13.5))
                         .foregroundStyle(.secondary)
-                }
-                if let error = flow.authorizationError {
-                    Text(error).foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
                 }
             }
-        case .calendarSource:
-            VStack(alignment: .leading, spacing: 10) {
+
+            OnboardingGlassCard {
+                VStack(spacing: 12) {
+                    featureRow(
+                        icon: "macbook",
+                        title: "Notch & Menu Bar",
+                        detail: "Blends into MacBook notches; pops from the menu bar on external displays."
+                    )
+                    Divider().opacity(0.35)
+                    featureRow(
+                        icon: "video.fill",
+                        title: "One-Click Join",
+                        detail: "Detects Google Meet, Zoom, Teams, Webex, FaceTime, Slack, and more."
+                    )
+                    Divider().opacity(0.35)
+                    featureRow(
+                        icon: "lock.shield.fill",
+                        title: "Private on Your Mac",
+                        detail: "Reads only your calendar list and upcoming meeting times locally."
+                    )
+                }
+            }
+
+            if flow.app.isCalendarProviderAvailable(.googleCalendar) {
+                Button("Or sign in with Google Calendar directly…") {
+                    flow.selectProvider(.googleCalendar)
+                    Task { await flow.connectSelectedProvider() }
+                }
+                .buttonStyle(.link)
+                .font(.system(size: 12))
+                .disabled(flow.isAuthorizing)
+            } else {
+                Text("iCloud, Google, and Exchange accounts in macOS Calendar work automatically.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            if let error = flow.authorizationError {
+                Text(error)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+            Spacer(minLength: 4)
+        }
+    }
+
+    private func featureRow(icon: String, title: String, detail: String) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.14))
+                    .frame(width: 30, height: 30)
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: Calendar Source Picker (Secondary Path)
+
+    private var calendarSourceStep: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            stepHeader(
+                title: "Choose a Calendar Source",
+                subtitle: "Pick where HorizonLens should read your upcoming meetings."
+            )
+            VStack(spacing: 10) {
                 ForEach(EventStoreProvider.allCases, id: \.self) { provider in
                     providerCard(for: provider)
                 }
-                if let error = flow.authorizationError {
-                    Text(error).foregroundStyle(.red)
-                }
             }
-        case .authorization:
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Horizon Lens only reads your calendar list and upcoming meeting times. You can cancel or switch sources anytime.")
-                if let error = flow.authorizationError {
-                    Text(error).foregroundStyle(.red)
-                    HStack {
-                        if flow.showsCalendarPrivacySettings {
-                            Button("Open Privacy & Security…") { flow.openCalendarPrivacySettings() }
-                            Button("Check Again") { Task { await flow.authorize() } }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(flow.isAuthorizing)
-                        } else {
-                            Button("Retry") { Task { await flow.authorize() } }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(flow.isAuthorizing)
-                        }
-                        Button("Choose different source") { flow.chooseDifferentSource() }
-                    }
-                } else {
-                    Button("Authorize \(flow.selectedProvider?.displayName ?? "Calendar")") {
-                        Task { await flow.authorize() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(flow.isAuthorizing)
-                }
+            if let error = flow.authorizationError {
+                Text(error)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.red)
             }
-        case .calendarSelection:
-            CalendarSelectionContent(flow: flow)
-        case .essentials:
-            EssentialsContent(flow: flow)
-        case .success:
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Horizon Lens is ready.")
-                Text("Your calendar selection and essentials have been saved.")
-                    .foregroundStyle(.secondary)
-            }
+            Spacer(minLength: 0)
         }
-        if let error = flow.completionError {
-            Text(error).foregroundStyle(.red)
+    }
+
+    // MARK: Authorization / Recovery Step
+
+    private var authorizationStep: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            stepHeader(
+                title: "Allow Calendar Access",
+                subtitle: "HorizonLens only reads your calendar list and upcoming meeting times on this Mac."
+            )
+            OnboardingGlassCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    if flow.isAuthorizing {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Waiting for \(flow.selectedProvider?.displayName ?? "Calendar") permission…")
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                    } else if let error = flow.authorizationError {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.orange)
+                        HStack(spacing: 8) {
+                            if flow.showsCalendarPrivacySettings {
+                                Button("Open Privacy & Security…") { flow.openCalendarPrivacySettings() }
+                                    .buttonStyle(.bordered)
+                                Button("Check Again") { Task { await flow.authorize() } }
+                                    .buttonStyle(.borderedProminent)
+                            } else {
+                                Button("Try Again") { Task { await flow.authorize() } }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                            if flow.app.isCalendarProviderAvailable(.googleCalendar) {
+                                Button("Switch Source") { flow.chooseDifferentSource() }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                    } else {
+                        Button("Authorize \(flow.selectedProvider?.displayName ?? "Calendar")") {
+                            Task { await flow.authorize() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: Success Step
+
+    private var successStep: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 20)
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 46))
+                .foregroundStyle(.green)
+            Text("HorizonLens Is Ready")
+                .font(.system(size: 22, weight: .bold))
+                .tracking(-0.4)
+            Text("Your calendars and preferences are saved. Open Settings anytime with ⌘,.")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Spacer(minLength: 20)
         }
     }
 
@@ -568,125 +715,237 @@ struct OnboardingView: View {
         return Button {
             flow.selectProvider(provider)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(provider.displayName)
-                    Spacer()
+                        .font(.system(size: 13.5, weight: .semibold))
+                    if let unavailableReason {
+                        Text(unavailableReason)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                if let unavailableReason {
-                    Text(unavailableReason)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Spacer()
             }
-            .padding(12)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .padding(14)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .disabled(unavailableReason != nil)
         .buttonStyle(.plain)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(selected ? 0.08 : 0)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(selected ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1)
+        )
     }
+
+    // MARK: Footer
 
     private var footer: some View {
         HStack {
             if flow.step != .welcome && flow.step != .success {
                 Button("Back") { flow.back() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
             }
             Spacer()
-            if flow.step == .welcome {
-                Button(flow.isAuthorizing ? "Connecting…" : "Connect macOS Calendar") {
+            switch flow.step {
+            case .welcome:
+                Button {
                     Task { await flow.quickConnectMacOSCalendar() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if flow.isAuthorizing {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text(flow.isAuthorizing ? "Connecting…" : "Connect macOS Calendar")
+                            .fontWeight(.semibold)
+                    }
+                    .padding(.horizontal, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(flow.isAuthorizing)
                 .keyboardShortcut(.defaultAction)
-            } else if flow.step == .success {
-                Button("Done", role: .cancel) { onDone() }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            } else if flow.step == .authorization {
-                EmptyView()
-            } else {
-                Button(flow.step == .essentials ? "Start Using HorizonLens" : "Continue") {
-                    let wasEssentials = flow.step == .essentials
-                    flow.advance()
-                    if wasEssentials && flow.step == .success {
-                        flow.app.retryFromUI()
-                        onDone()
+
+            case .calendarSource:
+                Button {
+                    Task { await flow.connectSelectedProvider() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if flow.isAuthorizing {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(flow.isAuthorizing ? "Connecting…" : "Connect")
+                            .fontWeight(.semibold)
                     }
+                    .padding(.horizontal, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(!flow.canContinue)
                 .keyboardShortcut(.defaultAction)
-            }
-        }
-    }
 
-    private func title(for step: OnboardingStep) -> String {
-        switch step {
-        case .welcome: return "Welcome to Horizon Lens"
-        case .calendarSource: return "Choose a Calendar Source"
-        case .authorization: return "Authorize Calendar Access"
-        case .calendarSelection: return "Select Calendars"
-        case .essentials: return "Essentials"
-        case .success: return "You’re Ready"
+            case .authorization:
+                EmptyView()
+
+            case .calendarSelection:
+                Button {
+                    flow.advance()
+                } label: {
+                    Text("Continue")
+                        .fontWeight(.semibold)
+                        .padding(.horizontal, 8)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!flow.canContinue)
+                .keyboardShortcut(.defaultAction)
+
+            case .essentials:
+                Button {
+                    flow.advance()
+                    if flow.step == .success {
+                        flow.app.retryFromUI()
+                        onDone()
+                        flow.app.expandIsland(source: .explicit)
+                    }
+                } label: {
+                    Text("Finish Setup")
+                        .fontWeight(.semibold)
+                        .padding(.horizontal, 8)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!flow.canContinue)
+                .keyboardShortcut(.defaultAction)
+
+            case .success:
+                Button("Done", role: .cancel) { onDone() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+            }
         }
     }
 }
+
+// MARK: - Step 2 — Calendar Selection
 
 @MainActor
 private struct CalendarSelectionContent: View {
     @ObservedObject var flow: OnboardingFlowModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .bottom) {
+                stepHeader(
+                    title: "Choose Your Calendars",
+                    subtitle: "Work and personal calendars are pre-selected; holidays and birthdays are skipped."
+                )
+                Spacer(minLength: 8)
+            }
+
             if !flow.calendars.isEmpty {
-                HStack {
+                HStack(spacing: 8) {
                     Text("\(flow.selectedCalendarIDs.count) of \(flow.calendars.count) selected")
-                        .font(.caption)
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Select All") { flow.selectAllCalendars() }
-                        .buttonStyle(.link)
-                        .font(.caption)
-                    Button("Deselect All") { flow.deselectAllCalendars() }
-                        .buttonStyle(.link)
-                        .font(.caption)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                    Text("·").foregroundStyle(.tertiary)
+                    Button("Clear") { flow.deselectAllCalendars() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(sources, id: \.self) { source in
-                        Section(header: Text(source).font(.caption).foregroundStyle(.secondary)) {
-                            ForEach(flow.calendars.filter { $0.source == source }, id: \.id) { calendar in
-                                Toggle(isOn: Binding(
-                                    get: { flow.selectedCalendarIDs.contains(calendar.id) },
-                                    set: { flow.toggleCalendar(calendar.id, selected: $0) }
-                                )) {
-                                    HStack {
-                                        Circle()
-                                            .fill(Color(
-                                                red: calendar.color.red,
-                                                green: calendar.color.green,
-                                                blue: calendar.color.blue,
-                                                opacity: calendar.color.alpha
-                                            ))
-                                            .frame(width: 10, height: 10)
-                                        Text(calendar.title)
+
+            if flow.calendars.isEmpty {
+                OnboardingGlassCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("No calendars found yet.")
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Text("If you just granted Calendar access, refresh once or verify accounts in Apple Calendar.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Button("Reload Calendars") {
+                            Task { await flow.authorize() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+                Spacer(minLength: 0)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(sources, id: \.self) { source in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(source.uppercased())
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .tracking(0.5)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.leading, 4)
+
+                                OnboardingGlassCard(padding: 6) {
+                                    VStack(spacing: 2) {
+                                        let groupCalendars = flow.calendars.filter { $0.source == source }
+                                        ForEach(Array(groupCalendars.enumerated()), id: \.element.id) { index, calendar in
+                                            calendarRow(calendar)
+                                            if index < groupCalendars.count - 1 {
+                                                Divider().opacity(0.28).padding(.leading, 34)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    if flow.calendars.isEmpty {
-                        Text("No calendars are available yet. Choose a different source or retry authorization.")
-                            .foregroundStyle(.secondary)
-                    }
+                    .padding(.bottom, 8)
                 }
             }
         }
+    }
+
+    private func calendarRow(_ calendar: CalendarModel) -> some View {
+        let selected = flow.selectedCalendarIDs.contains(calendar.id)
+        return Button {
+            flow.toggleCalendar(calendar.id, selected: !selected)
+        } label: {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(Color(
+                        red: calendar.color.red,
+                        green: calendar.color.green,
+                        blue: calendar.color.blue,
+                        opacity: calendar.color.alpha
+                    ))
+                    .frame(width: 9, height: 9)
+                Text(calendar.title)
+                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.55))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var sources: [String] {
@@ -694,89 +953,200 @@ private struct CalendarSelectionContent: View {
     }
 }
 
+// MARK: - Step 3 — Essentials
+
 @MainActor
 private struct EssentialsContent: View {
     @ObservedObject var flow: OnboardingFlowModel
 
     var body: some View {
-        if #available(macOS 13.0, *) {
-            groupedForm
-        } else {
-            form
-        }
-    }
+        VStack(alignment: .leading, spacing: 14) {
+            stepHeader(
+                title: "Make It Yours",
+                subtitle: "Quick defaults for new meetings, display style, and reminders. Change anytime in Settings (⌘,)."
+            )
 
-    @available(macOS 13.0, *)
-    private var groupedForm: some View {
-        form.formStyle(.grouped)
-    }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 12) {
+                    // Card 1: Quick Meetings
+                    OnboardingGlassCard {
+                        VStack(alignment: .leading, spacing: 11) {
+                            HStack {
+                                Label("New Meeting (+) opens", systemImage: "plus.circle.fill")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                Picker("", selection: Binding(
+                                    get: { flow.createMeetingService },
+                                    set: { flow.selectCreateMeetingService($0) }
+                                )) {
+                                    ForEach(CreateMeetingServices.allCases, id: \.self) { service in
+                                        Text(service.displayName).tag(service)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 170)
+                            }
 
-    private var form: some View {
-        Form {
-            Section("Quick Meetings") {
-                Picker("New Meeting (+) opens", selection: Binding(
-                    get: { flow.createMeetingService },
-                    set: { flow.selectCreateMeetingService($0) }
-                )) {
-                    ForEach(CreateMeetingServices.allCases, id: \.self) { service in
-                        Text(service.displayName).tag(service)
+                            if flow.createMeetingService == .customURL {
+                                TextField("https://meet.example.com/room", text: Binding(
+                                    get: { flow.createMeetingCustomURL },
+                                    set: { flow.updateCreateMeetingCustomURL($0) }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                                if let message = flow.customMeetingURLValidationMessage {
+                                    Text(message)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.red)
+                                }
+                            }
+
+                            if let reason = flow.suggestedServiceReason {
+                                Label(reason, systemImage: "sparkles")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(Color.accentColor)
+                            } else if flow.createMeetingService == .ask {
+                                Text("HorizonLens will ask which service to open whenever you click +.")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            Divider().opacity(0.35)
+
+                            HStack {
+                                Label("Open links in", systemImage: "safari.fill")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                BrowserPicker(
+                                    title: "",
+                                    options: browserOptions(for: flow.app, current: flow.app.settings.value(for: .defaultBrowser)),
+                                    selection: settingsBinding(flow.app, .defaultBrowser)
+                                )
+                                .labelsHidden()
+                                .frame(width: 170)
+                            }
+                        }
+                    }
+
+                    // Card 2: Display, Reminders & Startup
+                    OnboardingGlassCard {
+                        VStack(alignment: .leading, spacing: 11) {
+                            HStack {
+                                Label("Start reminder", systemImage: "bell.badge.fill")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                if flow.app.settings.value(for: .joinEventNotification) {
+                                    Picker("", selection: settingsBinding(flow.app, .joinEventNotificationTime)) {
+                                        ForEach(TimeBeforeEvent.allCases, id: \.self) { timing in
+                                            Text(timing.displayName).tag(timing)
+                                        }
+                                    }
+                                    .labelsHidden()
+                                    .frame(width: 140)
+                                }
+                                Toggle("", isOn: settingsBinding(flow.app, .joinEventNotification))
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                            }
+
+                            Divider().opacity(0.35)
+
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Label("Floating pill on external displays", systemImage: "macwindow")
+                                        .font(.system(size: 13, weight: .medium))
+                                    Text("Off keeps external monitors clean in the menu bar.")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.leading, 22)
+                                }
+                                Spacer()
+                                Toggle("", isOn: settingsBinding(flow.app, .showFloatingPillOnNotchlessDisplays))
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                            }
+
+                            Divider().opacity(0.35)
+
+                            HStack {
+                                Label("Launch at Login", systemImage: "power")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                LoginItemToggle(store: flow.app.settings)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                            }
+
+                            Divider().opacity(0.35)
+
+                            HStack {
+                                Label("Join Nearest shortcut", systemImage: "keyboard")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                ShortcutRecorderField(action: .joinEvent, manager: flow.hotkeys)
+                                    .frame(width: 170)
+                            }
+                        }
                     }
                 }
-                if flow.createMeetingService == .customURL {
-                    TextField("Custom meeting URL", text: Binding(
-                        get: { flow.createMeetingCustomURL },
-                        set: { flow.updateCreateMeetingCustomURL($0) }
-                    ))
-                    if let message = flow.customMeetingURLValidationMessage {
-                        Text(message)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-                }
-                Text(quickMeetingCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                BrowserPicker(
-                    title: "Default meeting browser",
-                    options: browserOptions(for: flow.app, current: flow.app.settings.value(for: .defaultBrowser)),
-                    selection: settingsBinding(flow.app, .defaultBrowser)
-                )
-            }
-            Section("Display & Startup") {
-                LoginItemToggle(store: flow.app.settings)
-                Toggle("Show floating pill on external displays", isOn: settingsBinding(flow.app, .showFloatingPillOnNotchlessDisplays))
-                Text("Notched MacBooks blend into the camera bezel. External displays stay in your menu bar and open the Island when clicked.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Reminders & Shortcuts") {
-                Toggle("Start reminder", isOn: settingsBinding(flow.app, .joinEventNotification))
-                Picker("Start reminder timing", selection: settingsBinding(flow.app, .joinEventNotificationTime)) {
-                    ForEach(TimeBeforeEvent.allCases, id: \.self) { timing in
-                        Text(timing.displayName).tag(timing)
-                    }
-                }
-                HStack {
-                    Text("Join Nearest Meeting shortcut")
-                    Spacer()
-                    ShortcutRecorderField(action: .joinEvent, manager: flow.hotkeys)
-                        .frame(width: 190)
-                }
-                Text("You can adjust notification permissions and per-service browsers anytime in Settings.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .padding(.bottom, 8)
             }
         }
         .task { await flow.requestNotificationPermission() }
     }
+}
 
-    private var quickMeetingCaption: String {
-        if let reason = flow.suggestedServiceReason {
-            return "\(reason). Used when you click + in the Island — change anytime in Settings."
+// MARK: - Shared Glass Primitives
+
+@ViewBuilder
+private func stepHeader(title: String, subtitle: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+        Text(title)
+            .font(.system(size: 21, weight: .bold))
+            .tracking(-0.4)
+        Text(subtitle)
+            .font(.system(size: 12.5))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct OnboardingGlassCard<Content: View>: View {
+    var padding: CGFloat = 14
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.primary.opacity(0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.primary.opacity(0.09), lineWidth: 1)
+            )
+    }
+}
+
+private struct OnboardingBackdrop: View {
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+            LinearGradient(
+                colors: [
+                    Color.accentColor.opacity(0.07),
+                    Color.clear,
+                    Color.primary.opacity(0.02)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
         }
-        if flow.createMeetingService == .ask {
-            return "No default set — HorizonLens will ask which service to open when you click +. Pick one above or change anytime in Settings."
-        }
-        return "Used when you click + in the Island or choose New Meeting — change anytime in Settings."
+        .ignoresSafeArea()
     }
 }

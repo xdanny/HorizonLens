@@ -487,8 +487,8 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
         notifyChange()
     }
 
-    public func setCalendarsSelected(_ ids: Set<String>) async {
-        let allIDs = Set(calendars.map(\.id)).union(selectedCalendarIDs)
+    public func applyCalendarsSelectedSynchronously(_ ids: Set<String>) {
+        let allIDs = Set(calendars.map(\.id)).union(selectedCalendarIDs).union(ids)
         for id in allIDs {
             calendarCoordinator.applyCalendarSelection(id, selected: ids.contains(id))
         }
@@ -496,6 +496,10 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
         persistActiveProviderSelection()
         syncSnapshot()
         notifyChange()
+    }
+
+    public func setCalendarsSelected(_ ids: Set<String>) async {
+        applyCalendarsSelectedSynchronously(ids)
         await calendarCoordinator.requestRefresh()
         syncSnapshot()
         await reconcileNotifications()

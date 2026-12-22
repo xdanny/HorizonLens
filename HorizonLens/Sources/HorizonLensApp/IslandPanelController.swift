@@ -11,9 +11,9 @@ final class IslandWindowController: NSObject {
     private(set) var glassContentView: TrackingHostView!
     private(set) var bezelDrawingView: NotchBezelView?
     private var glassView: NSView!
-    private var hostingView: NSHostingView<HorizonLensIslandView>!
+    private var hostingView: FirstMouseHostingView<HorizonLensIslandView>!
     private(set) var bezelPanel: NSPanel?
-    private var bezelHostingView: NSHostingView<BezelRestingView>?
+    private var bezelHostingView: FirstMouseHostingView<BezelRestingView>?
     private var geometry: MacDisplayCutoutGeometry
     private var geometryOverride: MacDisplayCutoutGeometry?
     private(set) var activeScreen: NSScreen?
@@ -70,11 +70,12 @@ final class IslandWindowController: NSObject {
 
         panel = IslandPanel(
             contentRect: .zero,
-            styleMask: [.borderless, .fullSizeContentView],
+            styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         panel.app = app
+        panel.becomesKeyOnlyIfNeeded = false
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false
@@ -83,7 +84,7 @@ final class IslandWindowController: NSObject {
         panel.hidesOnDeactivate = false
 
         glassContentView = TrackingHostView(frame: .zero)
-        hostingView = NSHostingView(rootView: HorizonLensIslandView(app: app))
+        hostingView = FirstMouseHostingView(rootView: HorizonLensIslandView(app: app))
         if #available(macOS 13.0, *) {
             hostingView.sizingOptions = []
         }
@@ -420,7 +421,7 @@ final class IslandWindowController: NSObject {
         if bezelPanel != nil { return }
         let bezel = NSPanel(
             contentRect: .zero,
-            styleMask: [.borderless, .fullSizeContentView],
+            styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -436,7 +437,7 @@ final class IslandWindowController: NSObject {
         drawingView.pill = isPillGeometry
         bezelDrawingView = drawingView
         let content = BezelRestingView(app: app)
-        let hosted = NSHostingView(rootView: content)
+        let hosted = FirstMouseHostingView(rootView: content)
         if #available(macOS 13.0, *) {
             hosted.sizingOptions = []
         }
@@ -1144,9 +1145,19 @@ final class IslandPanel: NSPanel {
     }
 }
 
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+}
+
 class TrackingHostView: NSView {
     static let enteredNotification = NSNotification.Name("HorizonLensIslandPointerEntered")
     static let exitedNotification = NSNotification.Name("HorizonLensIslandPointerExited")
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
