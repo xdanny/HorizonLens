@@ -113,6 +113,16 @@ fi
 
 codesign --verify --deep --strict "$APP_BUNDLE"
 
+app_sig_info="$(codesign -dvv "$APP_BUNDLE" 2>&1)"
+if printf '%s\n' "$app_sig_info" | grep -qE '^Authority=Apple Development:'; then
+    echo "Error: $APP_BUNDLE is signed with an Apple Development certificate, which is for local testing only and cannot be packaged into a distributable DMG. Rebuild with --ad-hoc or a Developer ID Application certificate." >&2
+    exit 2
+fi
+if [[ "$NOTARIZE" == "true" ]] && ! printf '%s\n' "$app_sig_info" | grep -qE '^Authority=Developer ID Application:'; then
+    echo "Error: --notarize requires $APP_BUNDLE to be signed with a Developer ID Application certificate." >&2
+    exit 2
+fi
+
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_BUNDLE/Contents/Info.plist")"
 archs="$(lipo -archs "$APP_BUNDLE/Contents/MacOS/HorizonLensApp")"
 if [[ "$archs" == *"arm64"* && "$archs" == *"x86_64"* ]]; then
