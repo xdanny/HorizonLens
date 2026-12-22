@@ -285,6 +285,32 @@ final class Pass1BRegressionTests: XCTestCase {
 
         await fixture.app.stop()
     }
+
+    func testIslandPanelUsesNonActivatingFirstMouseAndOnboardingCompletesInOneClick() async {
+        let fixture = makeFixture()
+        let controller = IslandWindowController(app: fixture.app)
+        XCTAssertTrue(controller.panel.styleMask.contains(.nonactivatingPanel))
+        XCTAssertFalse(controller.panel.becomesKeyOnlyIfNeeded)
+        XCTAssertTrue(controller.glassContentView.acceptsFirstMouse(for: nil))
+        XCTAssertTrue(controller.glassContentView.subviews.first?.acceptsFirstMouse(for: nil) == true)
+
+        var reactivatedAfterAuth = false
+        let flow = OnboardingFlowModel(app: fixture.app, hotkeys: GlobalHotkeyManager(handler: fixture.app))
+        flow.onAuthorizationFinished = { reactivatedAfterAuth = true }
+        await flow.quickConnectMacOSCalendar()
+        XCTAssertTrue(reactivatedAfterAuth, "Onboarding window must re-activate after macOS Calendar permission completes")
+        XCTAssertEqual(flow.step, .calendarSelection)
+
+        // Toggling and immediately advancing must complete synchronously in one click.
+        flow.advance()
+        XCTAssertEqual(flow.step, .essentials)
+        flow.advance()
+        XCTAssertEqual(flow.step, .success)
+        XCTAssertTrue(fixture.app.onboardingCompleted)
+
+        controller.stop()
+        await fixture.app.stop()
+    }
 }
 
 private struct Pass1BFixture {

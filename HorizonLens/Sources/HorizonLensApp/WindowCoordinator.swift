@@ -90,11 +90,16 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
 
     func showOnboarding() {
         if onboardingFlow == nil {
-            onboardingFlow = OnboardingFlowModel(
+            let flow = OnboardingFlowModel(
                 app: app,
                 hotkeys: hotkeys,
                 requestNotificationPermission: notificationPermissionHandler
             )
+            flow.onAuthorizationFinished = { [weak self] in
+                guard let self, let controller = self.onboardingController else { return }
+                self.activate(controller)
+            }
+            onboardingFlow = flow
         }
         guard let flow = onboardingFlow else { return }
         if onboardingController == nil {
@@ -103,8 +108,16 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                     self?.onboardingController?.close()
                 })
             )
-            let window = makeWindow(title: "Set Up HorizonLens", size: NSSize(width: 540, height: 540))
-            window.minSize = NSSize(width: 520, height: 480)
+            let window = makeWindow(title: "Set Up HorizonLens", size: NSSize(width: 520, height: 540))
+            window.minSize = NSSize(width: 500, height: 480)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.isMovableByWindowBackground = true
+            if #available(macOS 26.0, *) {
+                window.backgroundColor = .clear
+            } else {
+                window.backgroundColor = .windowBackgroundColor
+            }
             window.delegate = self
             window.contentViewController = hosting
             let controller = NSWindowController(window: window)

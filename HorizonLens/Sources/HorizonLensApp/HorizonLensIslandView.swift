@@ -340,7 +340,7 @@ struct HorizonLensIslandView: View {
             IslandIconButton(systemName: "gearshape", label: "Settings") {
                 app.openSettings()
             }
-            IslandIconButton(systemName: "chevron.up", label: "Collapse") {
+            IslandIconButton(systemName: "xmark", label: "Close", tooltip: "Close (Esc)") {
                 app.collapseIsland()
             }
         }
@@ -583,12 +583,14 @@ struct IslandIconButton: View {
             Image(systemName: systemName)
                 .font(.system(size: 13, weight: .medium))
                 .frame(width: 30, height: 30)
+                .contentShape(Circle())
         }
         .buttonStyle(IslandPressButtonStyle(reduceMotion: reduceMotion))
         .background(
             Color.primary.opacity(secondaryOpacity),
             in: .circle
         )
+        .contentShape(Circle())
         .foregroundStyle(.primary)
         .help(tooltip ?? label)
         .accessibilityLabel(label)
@@ -629,12 +631,14 @@ struct IslandTextButton: View {
             }
             .frame(height: height)
             .padding(.horizontal, height == 24 ? 9 : 12)
+            .contentShape(Capsule())
         }
         .buttonStyle(IslandPressButtonStyle(reduceMotion: reduceMotion))
         .background(
             prominent ? Color.accentColor : Color.primary.opacity(secondaryOpacity),
             in: .capsule
         )
+        .contentShape(Capsule())
         .foregroundStyle(prominent ? Color.white : Color.primary)
         .help(tooltip ?? title)
         .accessibilityLabel(title)

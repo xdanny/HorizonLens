@@ -258,7 +258,8 @@ public final class EventKitCalendarProvider: CalendarProvider, Sendable {
 /// The real backend owns one EKEventStore in an actor. No process-wide mutable EventKit singleton
 /// is used, and all blocking inventory/query work stays off the main actor.
 public actor SystemEventKitBackend: EventKitBackend {
-    private let eventStore: EKEventStore
+    private var eventStore: EKEventStore
+    private var freshlyGrantedAccess = false
 
     public init(eventStore: EKEventStore? = nil) {
         self.eventStore = eventStore ?? EKEventStore()
@@ -269,6 +270,7 @@ public actor SystemEventKitBackend: EventKitBackend {
     }
 
     public func requestPermission() async -> EventKitPermissionState {
+        let wasGrantedBefore = Self.mapAuthorizationStatus(EKEventStore.authorizationStatus(for: .event)).canReadEvents
         let status: EventKitPermissionState = await withCheckedContinuation { continuation in
             if #available(macOS 14.0, *) {
                 eventStore.requestFullAccessToEvents { _, _ in
@@ -281,9 +283,14 @@ public actor SystemEventKitBackend: EventKitBackend {
             }
         }
         if status.canReadEvents {
-            // Freshly granted EventKit access requires resetting the existing store so
-            // calendar sources populate on the very first fetch.
-            eventStore.reset()
+            // Freshly granted EventKit access requires a fresh EKEventStore instance on
+            // macOS 14+ so calaccessd populates calendars on the very first fetch.
+            if !wasGrantedBefore {
+                eventStore = EKEventStore()
+                freshlyGrantedAccess = true
+            } else {
+                eventStore.reset()
+            }
             eventStore.refreshSourcesIfNecessary()
         }
         return status
@@ -293,8 +300,18 @@ public actor SystemEventKitBackend: EventKitBackend {
         eventStore.refreshSourcesIfNecessary()
     }
 
-    public func fetchCalendars() throws -> [EventKitCalendarSnapshot] {
-        eventStore.calendars(for: .event).map { calendar in
+    public func fetchCalendars() async throws -> [EventKitCalendarSnapshot] {
+        var ekCalendars = eventStore.calendars(for: .event)
+        if ekCalendars.isEmpty && freshlyGrantedAccess {
+            for _ in 0..<6 {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                eventStore.refreshSourcesIfNecessary()
+                ekCalendars = eventStore.calendars(for: .event)
+                if !ekCalendars.isEmpty { break }
+            }
+        }
+        freshlyGrantedAccess = false
+        return ekCalendars.map { calendar in
             let source = calendar.source
             return EventKitCalendarSnapshot(
                 title: calendar.title,
