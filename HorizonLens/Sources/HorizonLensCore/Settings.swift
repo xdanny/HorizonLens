@@ -101,6 +101,7 @@ public enum AlertPresentationStyle: String, Codable, Hashable, Sendable, CaseIte
 }
 
 public enum CreateMeetingServices: String, Codable, Hashable, Sendable, CaseIterable {
+    case ask = "Ask"
     case googleMeet = "Google Meet"
     case zoom = "Zoom"
     case microsoftTeams = "Microsoft Teams"
@@ -108,6 +109,16 @@ public enum CreateMeetingServices: String, Codable, Hashable, Sendable, CaseIter
     case outlookLive = "Outlook Live"
     case outlookOffice365 = "Outlook Office365"
     case customURL = "Custom url"
+
+    /// Concrete services offered when prompting the user to pick a meeting service.
+    public static let quickPickServices: [CreateMeetingServices] = [
+        .googleMeet,
+        .zoom,
+        .microsoftTeams,
+        .googleCalendar,
+        .outlookLive,
+        .outlookOffice365
+    ]
 }
 
 public enum AppLanguage: String, Codable, Hashable, Sendable, CaseIterable {
@@ -353,7 +364,7 @@ extension SettingsKey where Value == TimeFormat {
 }
 
 extension SettingsKey where Value == CreateMeetingServices {
-    public static let createMeetingService = SettingsKey(rawValue: "createMeetingService", defaultValue: .zoom)
+    public static let createMeetingService = SettingsKey(rawValue: "createMeetingService", defaultValue: .ask)
 }
 
 extension SettingsKey where Value == TimeBeforeEvent {
@@ -518,6 +529,7 @@ extension IslandAnchorScreenMode {
 extension CreateMeetingServices {
     public var displayName: String {
         switch self {
+        case .ask: return "Ask every time"
         case .googleMeet: return "Google Meet"
         case .zoom: return "Zoom"
         case .microsoftTeams: return "Microsoft Teams"

@@ -247,6 +247,44 @@ final class Pass1BRegressionTests: XCTestCase {
 
         await fixture.app.stop()
     }
+
+    func testNewMeetingDefaultsToAskAndPromptsPickerInsteadOfOpeningZoom() async {
+        XCTAssertEqual(SettingsKey.createMeetingService.defaultValue, .ask)
+
+        let fixture = makeFixture()
+        XCTAssertEqual(fixture.app.newMeetingActionTitle, "New Meeting…")
+
+        let statusBar = StatusBarController(app: fixture.app)
+        var presentedMenu: NSMenu?
+        statusBar.newMeetingMenuPresentationHandler = { menu in
+            presentedMenu = menu
+        }
+        statusBar.start()
+        defer { statusBar.stop() }
+
+        // Clicking New Meeting with no default set prompts the service picker and never opens Zoom.
+        await fixture.app.newMeeting()
+        XCTAssertTrue(fixture.workspace.calls.isEmpty, "Must not silently open Zoom when no default is set")
+        XCTAssertNotNil(presentedMenu)
+        XCTAssertTrue(presentedMenu?.items.contains { $0.title == "Google Meet" } == true)
+        XCTAssertTrue(presentedMenu?.items.contains { $0.title == "Zoom" } == true)
+        XCTAssertTrue(presentedMenu?.items.contains { $0.title == "Always Use…" } == true)
+
+        // Picking a service directly opens it without overwriting the Ask default.
+        await fixture.app.newMeeting(service: .googleMeet)
+        XCTAssertEqual(fixture.workspace.calls.last?.url.absoluteString, "https://meet.google.com/new")
+        XCTAssertEqual(fixture.settings.value(for: .createMeetingService), .ask)
+
+        // Choosing "Always Use…" sets the default and opens it.
+        fixture.app.newMeetingFromUI(service: .microsoftTeams, setAsDefault: true)
+        for _ in 0..<10 where fixture.workspace.calls.count < 2 {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(fixture.settings.value(for: .createMeetingService), .microsoftTeams)
+        XCTAssertEqual(fixture.app.newMeetingActionTitle, "New Microsoft Teams")
+
+        await fixture.app.stop()
+    }
 }
 
 private struct Pass1BFixture {

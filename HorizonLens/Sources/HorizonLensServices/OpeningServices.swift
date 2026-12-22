@@ -244,7 +244,7 @@ public final class SystemMeetingOpener {
         await open(eventURL: url)
     }
 
-    public func createMeeting(service: CreateMeetingServices = .zoom, customURL: String? = nil) async {
+    public func createMeeting(service: CreateMeetingServices, customURL: String? = nil) async {
         guard let plan = MeetingOpeningPolicy.creationPlan(
             service: service,
             customURL: customURL,
