@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, Test & Verify Bundle (macOS)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/install.sh
+          bash -n scripts/uninstall.sh
+          bash -n HorizonLens/scripts/build-app.sh
+          bash -n HorizonLens/scripts/run-app.sh
+          bash -n HorizonLens/scripts/package-dmg.sh
+
+      - name: Run Swift test suite
+        working-directory: HorizonLens
+        run: swift test -Xswiftc -warnings-as-errors
+
+      - name: Build and verify release app bundle
+        working-directory: HorizonLens
+        run: |
+          ./scripts/build-app.sh --release
+          test -d build/HorizonLens.app/Contents/Resources/HorizonLens_HorizonLensCore.bundle
+          test -f build/HorizonLens.app/Contents/Resources/AppIcon.icns
+          codesign --verify --deep --strict --verbose=2 build/HorizonLens.app
+
+      - name: Verify DMG packaging
+        working-directory: HorizonLens
+        run: |
+          ./scripts/package-dmg.sh --app build/HorizonLens.app --output-dir dist
+          ls -lh dist/
+          cat dist/SHA256SUMS.txt

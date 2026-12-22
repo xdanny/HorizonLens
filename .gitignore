@@ -2,6 +2,7 @@
 reference/
 HorizonLens/.build/
 HorizonLens/build/
+HorizonLens/dist/
 intro/node_modules/
 intro/frames/
 intro/.hyperframes/
