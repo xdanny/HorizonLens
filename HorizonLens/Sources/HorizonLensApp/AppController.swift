@@ -48,6 +48,7 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
     private var settingsObservationTask: Task<Void, Never>?
     private var settingsReconcileTask: Task<Void, Never>?
     private var settingsReconcileGeneration: UInt64 = 0
+    private var hasConfirmedCalendarSnapshot = false
     private var stopped = false
 
     public init(
@@ -138,7 +139,12 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
             now: liveNow
         )
         notificationScheduler.updateEvents(rawEvents)
-        await snoozeService.rewritePendingTitles(events: rawEvents) { event in
+        let authoritativeInventory = hasConfirmedCalendarSnapshot && !providerHealth.isStale
+        await snoozeService.rewritePendingTitles(
+            events: rawEvents,
+            authoritativeInventory: authoritativeInventory,
+            now: liveNow
+        ) { event in
             self.notificationTitle(for: event)
         }
     }
@@ -1152,6 +1158,9 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
             providerHealth = calendarCoordinator.health
             selectedCalendarIDs = calendarCoordinator.selectedCalendarIDs
             calendarState = calendarCoordinator.state
+            if providerHealth.lastSuccessfulRefresh != nil && !providerHealth.isStale {
+                hasConfirmedCalendarSnapshot = true
+            }
         }
         if hasManualFocus {
             if let focusedEventID,
@@ -1170,6 +1179,7 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
     /// Supplies a fresh snapshot without performing a calendar fetch. This is also a
     /// useful deterministic seam for interaction tests.
     public func updateEventSnapshot(_ events: [EventModel]) {
+        hasConfirmedCalendarSnapshot = true
         rawEvents = events
         syncSnapshot(preservingEventSnapshot: true)
         notifyChange()

@@ -81,7 +81,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# 1. Verify macOS and minimum OS version (macOS 12+)
+# 1. Verify macOS and minimum OS version (macOS 12+ to run; macOS 14.5+ / Swift 6+ to build from source)
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "Error: HorizonLens only runs on macOS." >&2
     exit 1
@@ -94,21 +94,34 @@ if [[ "$macos_major" -lt 12 ]]; then
     exit 1
 fi
 
-# 2. Verify Swift toolchain (Xcode Command Line Tools or Xcode)
+# 2. Verify Swift 6.0+ toolchain BEFORE cloning (Package.swift uses swift-tools-version: 6.0)
 if ! command -v swift >/dev/null 2>&1; then
     cat >&2 <<'EOF'
-Error: Swift toolchain not found.
+Error: Swift 6.0+ toolchain not found.
 
-Install Xcode Command Line Tools first:
+Building HorizonLens from source requires Swift 6.0+ (Xcode 16+ / macOS 14.5 Sonoma or later):
   xcode-select --install
 
-Or download a prebuilt HorizonLens.dmg from GitHub Releases:
+On macOS 12–14.4 (or without Xcode tools), download a prebuilt HorizonLens.dmg from GitHub Releases:
   https://github.com/xdanny/HorizonLens/releases
 EOF
     exit 1
 fi
 
 swift_version="$(swift --version 2>&1 | head -n 1)"
+swift_semver="$(printf '%s\n' "$swift_version" | sed -nE 's/.*Swift version ([0-9]+\.[0-9]+).*/\1/p')"
+swift_major="${swift_semver%%.*}"
+if [[ -z "$swift_major" || "$swift_major" -lt 6 ]]; then
+    cat >&2 <<EOF
+Error: Building HorizonLens from source requires Swift 6.0 or later (Xcode 16+ on macOS 14.5 Sonoma or later).
+Found: ${swift_version:-unknown} (on macOS $macos_version)
+
+Update Xcode / Command Line Tools, or download a prebuilt HorizonLens.dmg (runs on macOS 12+) from:
+  https://github.com/xdanny/HorizonLens/releases
+EOF
+    exit 1
+fi
+
 printf '==> Environment: macOS %s (%s) | %s\n' "$macos_version" "$(uname -m)" "$swift_version"
 
 # 3. Locate local checkout or shallow-clone into a temporary directory
