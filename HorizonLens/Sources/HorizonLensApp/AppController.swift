@@ -759,6 +759,7 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
             SettingsKey.islandAnchorScreenMode.rawValue,
             SettingsKey.useMatteBlackRestingNotch.rawValue,
             SettingsKey.hideRestingNotchWhenIdle.rawValue,
+            SettingsKey.showStatusBarTextWithIsland.rawValue,
             SettingsKey.islandEnabled.rawValue,
             SettingsKey.showEventsForPeriod.rawValue
         ]
@@ -939,9 +940,17 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
 
     public var restingServiceName: String {
         guard let event = restingEvent, let service = event.meetingLink?.service else {
-            return "Calendar"
+            return "Event"
         }
-        return MeetingProviderCatalog.provider(for: service)?.displayName ?? "Meeting"
+        switch service {
+        case .googleMeet: return "Meet"
+        case .microsoftTeams: return "Teams"
+        case .ciscoWebex: return "Webex"
+        case .jitsi: return "Jitsi"
+        case .facetime, .facetimeAudio: return "FaceTime"
+        default:
+            return MeetingProviderCatalog.provider(for: service)?.displayName ?? "Meeting"
+        }
     }
 
     public var restingStatus: RestingStatus {

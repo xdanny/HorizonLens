@@ -83,7 +83,9 @@ final class StatusBarController: NSObject {
         button.setAccessibilityValue(nil)
 
         let icon = statusImage(for: presentation.icon, visibleTitle: !presentation.title.isEmpty)
-        let iconOnly = presentation.title.isEmpty && presentation.time.isEmpty
+        let suppressTextForIsland = app.settings.value(for: .islandEnabled)
+            && !app.settings.value(for: .showStatusBarTextWithIsland)
+        let iconOnly = suppressTextForIsland || (presentation.title.isEmpty && presentation.time.isEmpty)
         let width: CGFloat = iconOnly
             ? Self.iconOnlyWidth
             : Self.intrinsicWidth(

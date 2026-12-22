@@ -223,6 +223,7 @@ extension SettingsKey where Value == Bool {
     public static let islandEnabled = SettingsKey(rawValue: "islandEnabled", defaultValue: true)
     public static let useMatteBlackRestingNotch = SettingsKey(rawValue: "useMatteBlackRestingNotch", defaultValue: true)
     public static let hideRestingNotchWhenIdle = SettingsKey(rawValue: "hideRestingNotchWhenIdle", defaultValue: true)
+    public static let showStatusBarTextWithIsland = SettingsKey(rawValue: "showStatusBarTextWithIsland", defaultValue: false)
     public static let islandHoverToExpand = SettingsKey(rawValue: "islandHoverToExpand", defaultValue: true)
     public static let hideIslandInFullScreen = SettingsKey(rawValue: "hideIslandInFullScreen", defaultValue: true)
 }

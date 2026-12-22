@@ -28,6 +28,7 @@ struct MenuBarSettingsTab: View {
                 Toggle("Hide Island in full screen", isOn: settingsBinding(app, .hideIslandInFullScreen))
             }
             Section(header: Text("Status Bar")) {
+                Toggle("Show meeting text in menu bar while Island is active", isOn: settingsBinding(app, .showStatusBarTextWithIsland))
                 Picker("Icon", selection: settingsBinding(app, .eventTitleIconFormat)) {
                     ForEach(EventTitleIconFormat.allCases, id: \.self) { format in
                         Text(format.displayName).tag(format)
