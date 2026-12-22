@@ -24,7 +24,9 @@ Options:
   --debug                 Build debug configuration
   --universal             Build a universal binary (arm64 + x86_64)
   --app <path>            Package an already-built HorizonLens.app
-  --sign-identity <id>    Code-signing identity (default: "-" ad-hoc, or HORIZONLENS_SIGN_IDENTITY)
+  --sign-identity <id>    Code-signing identity for distribution (default: "-" ad-hoc,
+                          or HORIZONLENS_SIGN_IDENTITY; use "Developer ID Application: ..."
+                          for public distribution, never "Apple Development:")
   --output-dir <dir>      Output directory (default: HorizonLens/dist)
   --notarize              Notarize and staple the .dmg (requires Apple notarization env vars)
   -h, --help              Show this help message
@@ -75,6 +77,19 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ "$SIGN_IDENTITY" == "auto" ]]; then
+    echo "Error: package-dmg.sh requires an explicit Developer ID Application identity or \"-\" (ad-hoc), not \"auto\"." >&2
+    exit 2
+fi
+if [[ "$SIGN_IDENTITY" == "Apple Development:"* ]]; then
+    echo "Error: Apple Development certificates are for local testing only, not distributable DMGs. Use a Developer ID Application certificate or \"-\" (ad-hoc)." >&2
+    exit 2
+fi
+if [[ "$NOTARIZE" == "true" && "$SIGN_IDENTITY" == "-" ]]; then
+    echo "Error: --notarize requires a Developer ID Application --sign-identity." >&2
+    exit 2
+fi
 
 tmp_root="$(mktemp -d "${TMPDIR:-/tmp}/horizonlens-dmg.XXXXXX")"
 cleanup() {

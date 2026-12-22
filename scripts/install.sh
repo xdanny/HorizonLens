@@ -6,7 +6,7 @@ REF="${HORIZONLENS_REF:-main}"
 APPLICATIONS_DIR="/Applications"
 CONFIGURATION="release"
 UNIVERSAL="false"
-SIGN_IDENTITY="${HORIZONLENS_SIGN_IDENTITY:--}"
+SIGN_IDENTITY="${HORIZONLENS_SIGN_IDENTITY:-auto}"
 LAUNCH_APP="true"
 DEMO_MODE="false"
 
@@ -24,7 +24,10 @@ Options:
   --applications-dir <dir>   Custom Applications directory (default: /Applications)
   --universal                Build a universal binary (arm64 + x86_64)
   --debug                    Build debug configuration instead of release
-  --sign-identity <id>       Code-signing identity (default: "-" ad-hoc, or HORIZONLENS_SIGN_IDENTITY)
+  --sign-identity <id>       Code-signing identity ("auto", "-", or certificate name/hash)
+                             Default: "auto" (uses your local Apple certificate if present so
+                             macOS preserves Calendar permissions across updates, else ad-hoc)
+  --ad-hoc                   Force ad-hoc code signing ("-")
   --ref <branch-or-tag>      Git ref to clone when run remotely (default: main)
   --no-launch                Do not open HorizonLens after installing
   --demo                     Open HorizonLens in Demo Mode after installing
@@ -55,6 +58,10 @@ while [[ $# -gt 0 ]]; do
             [[ $# -ge 2 ]] || { echo "Missing value for --sign-identity" >&2; exit 2; }
             SIGN_IDENTITY="$2"
             shift 2
+            ;;
+        --ad-hoc)
+            SIGN_IDENTITY="-"
+            shift
             ;;
         --ref)
             [[ $# -ge 2 ]] || { echo "Missing value for --ref" >&2; exit 2; }

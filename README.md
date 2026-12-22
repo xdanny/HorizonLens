@@ -38,7 +38,7 @@ Calendar popups and cluttered menu bars pull you out of flow. HorizonLens keeps 
 
 ### Option 1: One-Line Clean Install *(Recommended)*
 
-Builds an optimized release binary natively on your Mac, signs it cleanly (no Gatekeeper quarantine prompt), installs `HorizonLens.app` to `/Applications`, registers it with macOS LaunchServices, and opens it:
+Builds an optimized release binary natively on your Mac, signs it cleanly (automatically using your local Apple signing certificate if one is in your Keychain so macOS preserves Calendar permissions across updates, or ad-hoc otherwise — pass `--ad-hoc` to force ad-hoc), installs `HorizonLens.app` to `/Applications`, registers it with macOS LaunchServices, and opens it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xdanny/HorizonLens/main/scripts/install.sh | bash
@@ -90,7 +90,7 @@ cd HorizonLens
 ./scripts/package-dmg.sh --release --universal
 ```
 
-Pass `--sign-identity "Developer ID Application: ..."` and `--notarize` (with `APPLE_NOTARY_KEYCHAIN_PROFILE` or `APPLE_ID` + `APPLE_TEAM_ID` + `APPLE_APP_SPECIFIC_PASSWORD`) to sign and notarize for public distribution. You can then publish the files in `HorizonLens/dist/` directly with `gh release create v1.0.0 HorizonLens/dist/*`.
+Pass `--sign-identity "Developer ID Application: ..."` and `--notarize` (with `APPLE_NOTARY_KEYCHAIN_PROFILE` or `APPLE_ID` + `APPLE_TEAM_ID` + `APPLE_APP_SPECIFIC_PASSWORD`) to sign and notarize for public distribution (without a Developer ID Application certificate, `package-dmg.sh` creates an ad-hoc signed DMG; Apple Development certificates are intentionally restricted to local installs). You can then publish the files in `HorizonLens/dist/` directly with `gh release create v1.0.0 HorizonLens/dist/*`.
 
 ### First-Time Setup & Permissions
 
