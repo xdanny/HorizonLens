@@ -7,7 +7,11 @@ cd "$project_dir"
 
 configuration="debug"
 universal="false"
-sign_identity="${HORIZONLENS_SIGN_IDENTITY:--}"
+sign_identity="${HORIZONLENS_SIGN_IDENTITY:-auto}"
+explicit_sign_identity="false"
+if [[ -n "${HORIZONLENS_SIGN_IDENTITY:-}" && "${HORIZONLENS_SIGN_IDENTITY}" != "auto" ]]; then
+    explicit_sign_identity="true"
+fi
 app_bundle="build/HorizonLens.app"
 
 usage() {
@@ -18,7 +22,10 @@ Options:
   --debug                 Build debug configuration (default)
   --release               Build optimized release configuration
   --universal             Build a universal binary (arm64 + x86_64)
-  --sign-identity <id>    Code-signing identity (default: "-" ad-hoc, or HORIZONLENS_SIGN_IDENTITY)
+  --sign-identity <id>    Code-signing identity ("auto", "-", or certificate name/hash)
+                          Default: "auto" (prefers local Developer ID Application,
+                          then Apple Development, falling back to "-" ad-hoc)
+  --ad-hoc                Force ad-hoc code signing ("-")
   --output <path>         Output .app bundle path (default: build/HorizonLens.app)
   -h, --help              Show this help message
 EOF
@@ -41,7 +48,17 @@ while [[ $# -gt 0 ]]; do
         --sign-identity)
             [[ $# -ge 2 ]] || { echo "Missing value for --sign-identity" >&2; exit 2; }
             sign_identity="$2"
+            if [[ "$sign_identity" == "auto" ]]; then
+                explicit_sign_identity="false"
+            else
+                explicit_sign_identity="true"
+            fi
             shift 2
+            ;;
+        --ad-hoc)
+            sign_identity="-"
+            explicit_sign_identity="true"
+            shift
             ;;
         --output)
             [[ $# -ge 2 ]] || { echo "Missing value for --output" >&2; exit 2; }
@@ -59,6 +76,36 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+resolved_identity_label=""
+resolve_auto_identity() {
+    local identities line hash label
+    identities="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    for prefix in "Developer ID Application:" "Apple Development:"; do
+        line="$(printf '%s\n' "$identities" | grep -F "\"$prefix" | head -n 1 || true)"
+        if [[ -n "$line" ]]; then
+            hash="$(printf '%s\n' "$line" | sed -nE 's/^[[:space:]]*[0-9]+\)[[:space:]]+([0-9A-Fa-f]{40})[[:space:]]+"(.+)"$/\1/p')"
+            label="$(printf '%s\n' "$line" | sed -nE 's/^[[:space:]]*[0-9]+\)[[:space:]]+([0-9A-Fa-f]{40})[[:space:]]+"(.+)"$/\2/p')"
+            if [[ -n "$hash" ]]; then
+                sign_identity="$hash"
+                resolved_identity_label="$label"
+                return 0
+            fi
+        fi
+    done
+    sign_identity="-"
+    resolved_identity_label="ad-hoc"
+}
+
+if [[ "$sign_identity" == "auto" ]]; then
+    resolve_auto_identity
+else
+    if [[ "$sign_identity" == "-" ]]; then
+        resolved_identity_label="ad-hoc"
+    else
+        resolved_identity_label="$sign_identity"
+    fi
+fi
 
 swift_args=(-c "$configuration")
 if [[ "$universal" == "true" ]]; then
@@ -105,14 +152,33 @@ if [[ ! -f "$entitlements_file" ]]; then
     exit 1
 fi
 
-codesign_args=(--force --deep --sign "$sign_identity" --entitlements "$entitlements_file")
-if [[ "$sign_identity" != "-" ]]; then
-    codesign_args+=(--options runtime --timestamp)
+sign_bundle() {
+    local identity="$1"
+    local label="$2"
+    local args=(--force --deep --sign "$identity" --entitlements "$entitlements_file")
+    if [[ "$identity" != "-" ]]; then
+        args+=(--options runtime)
+        if [[ "$label" == "Developer ID Application:"* ]]; then
+            args+=(--timestamp)
+        fi
+    fi
+    codesign "${args[@]}" "$app_bundle"
+}
+
+if ! sign_bundle "$sign_identity" "$resolved_identity_label"; then
+    if [[ "$explicit_sign_identity" == "true" || "$sign_identity" == "-" ]]; then
+        exit 1
+    fi
+    echo "Warning: signing with \"$resolved_identity_label\" failed; falling back to ad-hoc signing." >&2
+    sign_identity="-"
+    resolved_identity_label="ad-hoc"
+    sign_bundle "-" "ad-hoc"
 fi
-codesign "${codesign_args[@]}" "$app_bundle"
+
 codesign --verify --deep --strict --verbose=2 "$app_bundle"
 
-printf 'Built and signed %s (%s%s)\n' \
+printf 'Built and signed %s (%s%s, %s)\n' \
     "$app_bundle" \
     "$configuration" \
-    "$([[ "$universal" == "true" ]] && printf ', universal' || printf '')"
+    "$([[ "$universal" == "true" ]] && printf ', universal' || printf '')" \
+    "$resolved_identity_label"
