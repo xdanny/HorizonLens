@@ -252,6 +252,8 @@ public final class OnboardingFlowModel: ObservableObject {
             if selected.isEmpty && !app.calendars.isEmpty {
                 selected = Self.defaultPreselectedCalendarIDs(from: app.calendars)
                 await app.setCalendarsSelected(selected)
+                guard generation == authGeneration else { return false }
+                if Task.isCancelled { return true }
             }
             selectedCalendarIDs = selected
             step = .calendarSelection

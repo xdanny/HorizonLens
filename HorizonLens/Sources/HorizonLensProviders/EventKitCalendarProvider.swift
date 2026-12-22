@@ -114,6 +114,7 @@ public protocol EventKitBackend: Sendable {
     func requestPermission() async -> EventKitPermissionState
     func fetchCalendars() async throws -> [EventKitCalendarSnapshot]
     func fetchEvents(calendarIDs: Set<String>, from: Date, to: Date) async throws -> [EventKitEventSnapshot]
+    func refreshSources() async
 }
 
 public extension EventKitBackend {
