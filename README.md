@@ -18,7 +18,7 @@ A native macOS meeting companion that blends into your MacBook notch at rest, bl
 
 Calendar popups and cluttered menu bars pull you out of flow. HorizonLens keeps your workday visible at a glance and stays out of your way until you need it:
 
-- **Fits every Mac display** — On notched MacBooks, the resting pill fuses seamlessly into the camera bezel with live status flanking the lens. Hover or click, and it opens into a full 360° Liquid Glass Island below. On external monitors and Studio Displays, it floats as a compact glass pill.
+- **Fits every Mac display** — On notched MacBooks, the resting pill fuses seamlessly into the camera bezel with live status flanking the lens and opens into a 360° Liquid Glass Island on hover or click. On external and notchless displays, HorizonLens stays quietly in your menu bar and pops open the Liquid Glass Island right underneath when clicked *(with an optional always-on floating pill in Settings)*.
 - **One-click join for the major meeting services** — Automatically detects links for Google Meet, Zoom, Microsoft Teams, Cisco Webex, FaceTime, Slack, Discord, Jitsi Meet, and Whereby (plus custom link patterns), opening each in its native app or your preferred browser.
 - **Minimal, single-line controls** — See what is live or starting next on the left, browse your day's agenda on the right, and trigger Join, Copy Link, Snooze, New Meeting, or Settings from one clean row.
 - **Gentle alerts & optional auto-join** — Get an upcoming-meeting countdown on a compact Alert Island (or optional full-screen card), snooze for 5 minutes, or let HorizonLens join automatically when a call begins.

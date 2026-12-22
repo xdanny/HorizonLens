@@ -765,6 +765,7 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
             SettingsKey.islandAnchorScreenMode.rawValue,
             SettingsKey.useMatteBlackRestingNotch.rawValue,
             SettingsKey.hideRestingNotchWhenIdle.rawValue,
+            SettingsKey.showFloatingPillOnNotchlessDisplays.rawValue,
             SettingsKey.showStatusBarTextWithIsland.rawValue,
             SettingsKey.islandEnabled.rawValue,
             SettingsKey.showEventsForPeriod.rawValue

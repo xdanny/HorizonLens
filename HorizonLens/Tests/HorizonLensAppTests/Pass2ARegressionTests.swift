@@ -13,6 +13,7 @@ final class Pass2ARegressionTests: XCTestCase {
         let now = Date()
         let event = pass2AEvent(id: "courtesy-event", service: .googleMeet, start: now.addingTimeInterval(1800))
         let fixture = makePass2AFixture(events: [event], now: now)
+        fixture.settings.set(true, for: .showFloatingPillOnNotchlessDisplays)
         await fixture.app.refresh()
         XCTAssertTrue(fixture.settings.value(for: .hideIslandInFullScreen))
         guard let screen = NSScreen.screens.first else {
@@ -60,7 +61,74 @@ final class Pass2ARegressionTests: XCTestCase {
         let event = pass2AEvent(id: "arriving-event", service: .zoom, start: now.addingTimeInterval(900))
         fixture.app.updateEventSnapshot([event])
         await pass2ASettle(0.1)
-        XCTAssertTrue(Self.visibleRestingWindow(controller)?.isVisible == true)
+        if isNotched {
+            XCTAssertTrue(Self.visibleRestingWindow(controller)?.isVisible == true)
+        }
+        await fixture.app.stop()
+    }
+
+    func testNotchlessDisplayHidesRestingPillByDefaultAndOpensAnchoredUnderMenuBarIcon() async {
+        let now = Date()
+        let event = pass2AEvent(id: "data-lunch", service: .googleMeet, start: now.addingTimeInterval(300))
+        let fixture = makePass2AFixture(events: [event], now: now)
+        fixture.settings.set(false, for: .hideIslandInFullScreen)
+        await fixture.app.refresh()
+        XCTAssertFalse(fixture.settings.value(for: .showFloatingPillOnNotchlessDisplays))
+
+        let statusBar = StatusBarController(app: fixture.app)
+        let controller = IslandWindowController(app: fixture.app)
+        statusBar.isRestingSurfaceSuppressed = { [weak controller] in
+            controller?.isRestingSurfaceSuppressedOnCurrentDisplay ?? false
+        }
+        controller.onRestingSurfaceSuppressionChange = { [weak statusBar] in
+            statusBar?.render()
+        }
+        let screen = controller.activeScreen ?? NSScreen.screens.first!
+        let mockStatusRect = CGRect(
+            x: screen.frame.maxX - 180,
+            y: screen.frame.maxY - 28,
+            width: 120,
+            height: 24
+        )
+        controller.statusButtonRectProvider = { mockStatusRect }
+
+        statusBar.start()
+        controller.start()
+        defer {
+            controller.stop()
+            statusBar.stop()
+        }
+
+        controller.setGeometryForTesting(.notchlessDisplay(menuBarHeight: 28))
+        await pass2ASettle(0.1)
+
+        // Default notchless behavior: nothing sticks on desktop when collapsed.
+        XCTAssertNil(Self.visibleRestingWindow(controller), "Notchless display must hide the floating pill by default")
+        XCTAssertTrue(controller.isRestingSurfaceSuppressedOnCurrentDisplay)
+        // Menu bar shows meeting text automatically since no resting pill is shown.
+        XCTAssertGreaterThan(statusBar.statusItem.length, StatusBarController.iconOnlyWidth)
+
+        // Clicking the menu bar icon expands the Liquid Glass Island anchored below the icon.
+        statusBar.toggleIsland()
+        await pass2ASettle(0.45)
+        XCTAssertTrue(controller.panel.isVisible)
+        XCTAssertEqual(controller.panel.frame.size, IslandGeometryResolver.expandedSize)
+        XCTAssertEqual(controller.panel.frame.maxX, screen.frame.maxX - 12, accuracy: 0.5)
+
+        // Clicking the menu bar icon again dismisses the Island back to clean desktop.
+        statusBar.toggleIsland()
+        await pass2ASettle(0.15)
+        XCTAssertFalse(controller.panel.isVisible)
+
+        // Opting in to floating pill restores it and compacts the menu bar back to icon-only.
+        fixture.settings.set(true, for: .showFloatingPillOnNotchlessDisplays)
+        fixture.app.redraw()
+        await pass2ASettle(0.15)
+        XCTAssertFalse(controller.isRestingSurfaceSuppressedOnCurrentDisplay)
+        XCTAssertTrue(controller.panel.isVisible)
+        XCTAssertEqual(controller.panel.frame.size, IslandGeometryResolver.restingPillSize)
+        XCTAssertEqual(statusBar.statusItem.length, StatusBarController.iconOnlyWidth)
+
         await fixture.app.stop()
     }
 
@@ -69,6 +137,7 @@ final class Pass2ARegressionTests: XCTestCase {
         let event = pass2AEvent(id: "frame-event", service: .googleMeet, start: now.addingTimeInterval(3600))
         let fixture = makePass2AFixture(events: [event], now: now)
         fixture.settings.set(false, for: .useMatteBlackRestingNotch)
+        fixture.settings.set(true, for: .showFloatingPillOnNotchlessDisplays)
         fixture.settings.set(false, for: .hideIslandInFullScreen)
         let controller = IslandWindowController(app: fixture.app)
         controller.start()

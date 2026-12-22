@@ -15,6 +15,9 @@ final class StatusBarController: NSObject {
     var contextMenu: NSMenu?
     /// Tests and embedders can observe menu presentation without popping a real menu.
     var contextMenuPresentationHandler: ((NSMenu, NSStatusItem) -> Void)?
+    /// True when the active display has no visible resting notch or floating pill,
+    /// so the menu bar item should display the upcoming meeting summary directly.
+    var isRestingSurfaceSuppressed: (() -> Bool)?
 
     var statusButtonScreenRect: CGRect {
         guard let button = statusItem.button,
@@ -83,7 +86,9 @@ final class StatusBarController: NSObject {
         button.setAccessibilityValue(nil)
 
         let icon = statusImage(for: presentation.icon, visibleTitle: !presentation.title.isEmpty)
+        let restingSurfaceHidden = isRestingSurfaceSuppressed?() ?? false
         let suppressTextForIsland = app.settings.value(for: .islandEnabled)
+            && !restingSurfaceHidden
             && !app.settings.value(for: .showStatusBarTextWithIsland)
         let iconOnly = suppressTextForIsland || (presentation.title.isEmpty && presentation.time.isEmpty)
         let width: CGFloat = iconOnly

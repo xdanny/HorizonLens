@@ -275,7 +275,8 @@ public enum IslandGeometryResolver {
         auxiliaryTopRightArea: CGRect?,
         useMatteBlackRestingNotch: Bool,
         leftContentWidth: CGFloat = 52,
-        rightContentWidth: CGFloat = 52
+        rightContentWidth: CGFloat = 52,
+        anchorX: CGFloat? = nil
     ) -> IslandMountingFrame {
         mountingFrame(
             for: geometry,
@@ -286,7 +287,8 @@ public enum IslandGeometryResolver {
             useMatteBlackRestingNotch: useMatteBlackRestingNotch,
             honorAuxiliaryFallback: true,
             leftContentWidth: leftContentWidth,
-            rightContentWidth: rightContentWidth
+            rightContentWidth: rightContentWidth,
+            anchorX: anchorX
         )
     }
 
@@ -299,7 +301,8 @@ public enum IslandGeometryResolver {
         useMatteBlackRestingNotch: Bool,
         honorAuxiliaryFallback: Bool,
         leftContentWidth: CGFloat,
-        rightContentWidth: CGFloat
+        rightContentWidth: CGFloat,
+        anchorX: CGFloat? = nil
     ) -> IslandMountingFrame {
         let menuBarBottom = screenRect.rawMaxY - geometry.menuBarHeight
         let cutout = geometry.cutoutRect
@@ -422,13 +425,15 @@ public enum IslandGeometryResolver {
         let radius = state == .expanded ? expandedRadius : alertRadius
         let gap = cutout == nil ? floatingGlassGap : notchGlassGap
         let maxY = cutout.map { $0.rawMinY - gap } ?? (menuBarBottom - gap)
+        let preferredCenterX = cutout?.rawMidX ?? anchorX ?? screenRect.rawMidX
         return centeredFrame(
             size: size,
             in: screenRect,
             maxY: maxY,
             outerRadius: radius,
             padding: 14,
-            centerX: cutout?.rawMidX ?? screenRect.rawMidX,
+            centerX: preferredCenterX,
+            clampToScreen: cutout == nil && anchorX != nil,
             cutoutWidth: cutout?.rawWidth ?? 0
         )
     }
@@ -451,12 +456,20 @@ public enum IslandGeometryResolver {
         outerRadius: CGFloat,
         padding: CGFloat,
         centerX: CGFloat? = nil,
+        clampToScreen: Bool = false,
         cutoutWidth: CGFloat = 0
     ) -> IslandMountingFrame {
         let anchorX = centerX ?? screenRect.rawMidX
+        var x = anchorX - size.width / 2
+        if clampToScreen {
+            let margin: CGFloat = 12
+            let minX = screenRect.rawMinX + margin
+            let maxX = max(minX, screenRect.rawMaxX - margin - size.width)
+            x = min(max(x, minX), maxX)
+        }
         return IslandMountingFrame(
             frame: makeRect(
-                x: anchorX - size.width / 2,
+                x: x,
                 y: maxY - size.height,
                 width: size.width,
                 height: size.height
