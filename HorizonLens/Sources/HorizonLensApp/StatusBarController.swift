@@ -28,6 +28,7 @@ final class StatusBarController: NSObject {
     }
 
     private let app: AppController
+    private var newMeetingMenuItem: NSMenuItem?
     private var demoMenuItem: NSMenuItem?
     private var started = false
 
@@ -158,6 +159,7 @@ final class StatusBarController: NSObject {
             button.imagePosition = icon == nil ? .noImage : .imageLeading
         }
         button.toolTip = Self.tooltip(for: presentation)
+        newMeetingMenuItem?.title = app.newMeetingActionTitle
         demoMenuItem?.title = app.demoMode ? "Demo Mode: On" : "Demo Mode: Off"
     }
 
@@ -238,7 +240,9 @@ final class StatusBarController: NSObject {
         let menu = NSMenu(title: "HorizonLens")
         menu.addItem(NSMenuItem(title: "Join Next", action: #selector(joinFromMenu), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Toggle Island", action: #selector(toggleFromMenu), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "New Meeting", action: #selector(newMeetingFromMenu), keyEquivalent: ""))
+        let newMeetingItem = NSMenuItem(title: app.newMeetingActionTitle, action: #selector(newMeetingFromMenu), keyEquivalent: "")
+        newMeetingMenuItem = newMeetingItem
+        menu.addItem(newMeetingItem)
         menu.addItem(NSMenuItem(title: "Open Clipboard Link", action: #selector(clipboardFromMenu), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Refresh Calendars", action: #selector(refreshFromMenu), keyEquivalent: "r"))
         let demoItem = NSMenuItem(title: app.demoMode ? "Demo Mode: On" : "Demo Mode: Off", action: #selector(demoFromMenu), keyEquivalent: "")

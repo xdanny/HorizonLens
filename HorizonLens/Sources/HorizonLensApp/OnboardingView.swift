@@ -40,6 +40,9 @@ public final class OnboardingFlowModel: ObservableObject {
     @Published public var authorizationError: String?
     @Published public var completionError: String?
     @Published public private(set) var showsCalendarPrivacySettings = false
+    @Published public var createMeetingService: CreateMeetingServices
+    @Published public var createMeetingCustomURL: String
+    @Published public private(set) var suggestedServiceReason: String?
 
     public let app: AppController
     public let hotkeys: GlobalHotkeyManager
@@ -47,6 +50,7 @@ public final class OnboardingFlowModel: ObservableObject {
     private var authTask: Task<Bool, Never>?
     private var authGeneration: UInt64 = 0
     private var notificationPermissionRequested = false
+    private var userCustomizedCreateMeetingService = false
     private let notificationPermissionHandler: (() async -> Void)?
 
     public init(
@@ -57,6 +61,8 @@ public final class OnboardingFlowModel: ObservableObject {
         self.app = app
         self.hotkeys = hotkeys
         self.notificationPermissionHandler = requestNotificationPermission
+        self.createMeetingService = app.settings.value(for: .createMeetingService)
+        self.createMeetingCustomURL = app.settings.value(for: .createMeetingServiceUrl)
         let configured = app.settings.value(for: .eventStoreProvider)
         selectedProvider = app.isCalendarProviderAvailable(configured)
             ? configured
@@ -80,10 +86,17 @@ public final class OnboardingFlowModel: ObservableObject {
         return configured
     }
 
+    public var customMeetingURLValidationMessage: String? {
+        guard createMeetingService == .customURL else { return nil }
+        return CustomMeetingURLValidator.validationMessage(for: createMeetingCustomURL)
+    }
+
     public var canContinue: Bool {
         switch step {
-        case .welcome, .essentials:
+        case .welcome:
             return true
+        case .essentials:
+            return customMeetingURLValidationMessage == nil
         case .calendarSource:
             guard let selectedProvider else { return false }
             return app.isCalendarProviderAvailable(selectedProvider)
@@ -130,8 +143,13 @@ public final class OnboardingFlowModel: ObservableObject {
             step = .authorization
         case .calendarSelection:
             guard canContinue else { return }
+            applySuggestedCreateMeetingServiceIfNeeded()
             step = .essentials
         case .essentials:
+            guard customMeetingURLValidationMessage == nil else {
+                completionError = customMeetingURLValidationMessage
+                return
+            }
             guard app.completeOnboarding() else {
                 completionError = "Select at least one calendar from the live inventory."
                 return
@@ -329,6 +347,85 @@ public final class OnboardingFlowModel: ObservableObject {
         else { selectedCalendarIDs.remove(id) }
         Task { await app.setCalendarSelected(id, selected: selected) }
     }
+
+    public func selectCreateMeetingService(_ service: CreateMeetingServices) {
+        userCustomizedCreateMeetingService = true
+        suggestedServiceReason = nil
+        createMeetingService = service
+        app.settings.set(service, for: .createMeetingService)
+        completionError = nil
+    }
+
+    public func updateCreateMeetingCustomURL(_ value: String) {
+        createMeetingCustomURL = value
+        if let url = CustomMeetingURLValidator.validate(value) {
+            app.settings.set(url.absoluteString, for: .createMeetingServiceUrl)
+            completionError = nil
+        }
+    }
+
+    public func applySuggestedCreateMeetingServiceIfNeeded() {
+        guard !userCustomizedCreateMeetingService else { return }
+        let selectedCalendars = calendars.filter { selectedCalendarIDs.contains($0.id) }
+        let selectedEvents = app.rawEvents.filter { selectedCalendarIDs.contains($0.calendar.id) }
+        guard let suggestion = Self.suggestedCreateMeetingService(
+            events: selectedEvents.isEmpty ? app.rawEvents : selectedEvents,
+            selectedCalendars: selectedCalendars,
+            provider: selectedProvider
+        ) else {
+            suggestedServiceReason = nil
+            return
+        }
+        createMeetingService = suggestion.service
+        suggestedServiceReason = suggestion.reason
+        app.settings.set(suggestion.service, for: .createMeetingService)
+    }
+
+    public static func suggestedCreateMeetingService(
+        events: [EventModel],
+        selectedCalendars: [CalendarModel],
+        provider: EventStoreProvider?
+    ) -> (service: CreateMeetingServices, reason: String)? {
+        var counts: [CreateMeetingServices: Int] = [:]
+        for event in events {
+            switch event.meetingLink?.service {
+            case .googleMeet:
+                counts[.googleMeet, default: 0] += 1
+            case .zoom:
+                counts[.zoom, default: 0] += 1
+            case .microsoftTeams:
+                counts[.microsoftTeams, default: 0] += 1
+            default:
+                break
+            }
+        }
+        let priority: [CreateMeetingServices] = [.googleMeet, .zoom, .microsoftTeams]
+        if let top = priority
+            .filter({ (counts[$0] ?? 0) > 0 })
+            .max(by: { lhs, rhs in
+                let lc = counts[lhs] ?? 0
+                let rc = counts[rhs] ?? 0
+                if lc != rc { return lc < rc }
+                return (priority.firstIndex(of: lhs) ?? 0) > (priority.firstIndex(of: rhs) ?? 0)
+            }) {
+            return (top, "Matched from your upcoming \(top.displayName) events")
+        }
+
+        if provider == .googleCalendar {
+            return (.googleMeet, "Matched from your connected Google Calendar")
+        }
+        let calendarHints = selectedCalendars
+            .flatMap { [$0.source.lowercased(), $0.title.lowercased()] }
+        if calendarHints.contains(where: { $0.contains("google") || $0.contains("gmail") }) {
+            return (.googleMeet, "Matched from your connected Google Calendar")
+        }
+        if calendarHints.contains(where: {
+            $0.contains("exchange") || $0.contains("office 365") || $0.contains("microsoft") || $0.contains("outlook")
+        }) {
+            return (.microsoftTeams, "Matched from your connected Microsoft calendar")
+        }
+        return nil
+    }
 }
 
 @MainActor
@@ -394,7 +491,7 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Your next meeting, without the clutter.")
                             .font(.headline)
-                        Text("Connect macOS Calendar to show upcoming meetings in your notch and join calls in one click. Stays hidden when your schedule is clear.")
+                        Text("Connect your calendar to see upcoming meetings in your notch or menu bar, and join calls in one click. Stays quiet when your schedule is clear.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -616,27 +713,67 @@ private struct EssentialsContent: View {
 
     private var form: some View {
         Form {
-            Text("Reminders can show meeting starts and ends. You can change notification permission later in Settings.")
-                .foregroundStyle(.secondary)
-            LoginItemToggle(store: flow.app.settings)
-            BrowserPicker(
-                title: "Default meeting browser",
-                options: browserOptions(for: flow.app, current: flow.app.settings.value(for: .defaultBrowser)),
-                selection: settingsBinding(flow.app, .defaultBrowser)
-            )
-            HStack {
-                Text("Join Nearest Meeting shortcut")
-                Spacer()
-                ShortcutRecorderField(action: .joinEvent, manager: flow.hotkeys)
-                    .frame(width: 190)
-            }
-            Toggle("Start reminder", isOn: settingsBinding(flow.app, .joinEventNotification))
-            Picker("Start reminder timing", selection: settingsBinding(flow.app, .joinEventNotificationTime)) {
-                ForEach(TimeBeforeEvent.allCases, id: \.self) { timing in
-                    Text(timing.displayName).tag(timing)
+            Section("Quick Meetings") {
+                Picker("New Meeting (+) opens", selection: Binding(
+                    get: { flow.createMeetingService },
+                    set: { flow.selectCreateMeetingService($0) }
+                )) {
+                    ForEach(CreateMeetingServices.allCases, id: \.self) { service in
+                        Text(service.displayName).tag(service)
+                    }
                 }
+                if flow.createMeetingService == .customURL {
+                    TextField("Custom meeting URL", text: Binding(
+                        get: { flow.createMeetingCustomURL },
+                        set: { flow.updateCreateMeetingCustomURL($0) }
+                    ))
+                    if let message = flow.customMeetingURLValidationMessage {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+                Text(quickMeetingCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                BrowserPicker(
+                    title: "Default meeting browser",
+                    options: browserOptions(for: flow.app, current: flow.app.settings.value(for: .defaultBrowser)),
+                    selection: settingsBinding(flow.app, .defaultBrowser)
+                )
+            }
+            Section("Display & Startup") {
+                LoginItemToggle(store: flow.app.settings)
+                Toggle("Show floating pill on external displays", isOn: settingsBinding(flow.app, .showFloatingPillOnNotchlessDisplays))
+                Text("Notched MacBooks blend into the camera bezel. External displays stay in your menu bar and open the Island when clicked.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Reminders & Shortcuts") {
+                Toggle("Start reminder", isOn: settingsBinding(flow.app, .joinEventNotification))
+                Picker("Start reminder timing", selection: settingsBinding(flow.app, .joinEventNotificationTime)) {
+                    ForEach(TimeBeforeEvent.allCases, id: \.self) { timing in
+                        Text(timing.displayName).tag(timing)
+                    }
+                }
+                HStack {
+                    Text("Join Nearest Meeting shortcut")
+                    Spacer()
+                    ShortcutRecorderField(action: .joinEvent, manager: flow.hotkeys)
+                        .frame(width: 190)
+                }
+                Text("You can adjust notification permissions and per-service browsers anytime in Settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .task { await flow.requestNotificationPermission() }
+    }
+
+    private var quickMeetingCaption: String {
+        if let reason = flow.suggestedServiceReason {
+            return "\(reason). Used when you click + in the Island — change anytime in Settings."
+        }
+        return "Used when you click + in the Island or choose New Meeting — change anytime in Settings."
     }
 }

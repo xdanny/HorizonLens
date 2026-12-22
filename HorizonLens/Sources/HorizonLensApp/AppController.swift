@@ -363,6 +363,14 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
         return "\(base) (\(shortcut.displayString))"
     }
 
+    public var newMeetingActionTitle: String {
+        let service = settings.value(for: .createMeetingService)
+        if service == .customURL {
+            return "New Meeting"
+        }
+        return "New \(service.displayName)"
+    }
+
     public func newMeeting() async {
         let service = settings.value(for: .createMeetingService)
         let customURL = service == .customURL ? settings.value(for: .createMeetingServiceUrl) : nil
@@ -767,6 +775,7 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
             SettingsKey.hideRestingNotchWhenIdle.rawValue,
             SettingsKey.showFloatingPillOnNotchlessDisplays.rawValue,
             SettingsKey.showStatusBarTextWithIsland.rawValue,
+            SettingsKey.createMeetingService.rawValue,
             SettingsKey.islandEnabled.rawValue,
             SettingsKey.showEventsForPeriod.rawValue
         ]
