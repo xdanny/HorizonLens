@@ -35,6 +35,7 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
     public var changeHandler: (() -> Void)?
     public var openSettingsHandler: (() -> Void)?
     public var openMenuHandler: (() -> Void)?
+    public var chooseNewMeetingServiceHandler: (() -> Void)?
     public var clockChangeHandler: (() -> Void)?
 
     private let clock: any Clock
@@ -365,16 +366,36 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
 
     public var newMeetingActionTitle: String {
         let service = settings.value(for: .createMeetingService)
-        if service == .customURL {
+        switch service {
+        case .ask:
+            return "New Meeting…"
+        case .customURL:
             return "New Meeting"
+        default:
+            return "New \(service.displayName)"
         }
-        return "New \(service.displayName)"
     }
 
-    public func newMeeting() async {
-        let service = settings.value(for: .createMeetingService)
+    public func newMeeting(service overrideService: CreateMeetingServices? = nil) async {
+        let service = overrideService ?? settings.value(for: .createMeetingService)
+        if service == .ask {
+            if let chooseNewMeetingServiceHandler {
+                chooseNewMeetingServiceHandler()
+            } else {
+                openSettings()
+            }
+            return
+        }
         let customURL = service == .customURL ? settings.value(for: .createMeetingServiceUrl) : nil
         await opener.createMeeting(service: service, customURL: customURL)
+    }
+
+    public func newMeetingFromUI(service: CreateMeetingServices, setAsDefault: Bool = false) {
+        if setAsDefault && service != .ask {
+            settings.set(service, for: .createMeetingService)
+            redraw()
+        }
+        performAsync { [weak self] in await self?.newMeeting(service: service) }
     }
 
     public func openClipboard() async {

@@ -203,6 +203,8 @@ public enum MeetingOpeningPolicy {
         customURL: String? = nil
     ) -> URL? {
         switch service {
+        case .ask:
+            return nil
         case .googleMeet:
             return URL(string: "https://meet.google.com/new")
         case .zoom:

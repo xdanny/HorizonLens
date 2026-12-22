@@ -49,7 +49,7 @@ func configureApplicationPickerPanel(_ panel: NSOpenPanel) {
 @MainActor
 struct MeetingOpeningSettingsTab: View {
     @ObservedObject var app: AppController
-    @State private var createService: CreateMeetingServices = .zoom
+    @State private var createService: CreateMeetingServices = .ask
     @State private var createBrowser: Browser = .systemDefault
     @State private var customURLDraft = ""
     @State private var customURLDraftEdited = false

@@ -774,6 +774,9 @@ private struct EssentialsContent: View {
         if let reason = flow.suggestedServiceReason {
             return "\(reason). Used when you click + in the Island — change anytime in Settings."
         }
+        if flow.createMeetingService == .ask {
+            return "No default set — HorizonLens will ask which service to open when you click +. Pick one above or change anytime in Settings."
+        }
         return "Used when you click + in the Island or choose New Meeting — change anytime in Settings."
     }
 }

@@ -15,6 +15,8 @@ final class StatusBarController: NSObject {
     var contextMenu: NSMenu?
     /// Tests and embedders can observe menu presentation without popping a real menu.
     var contextMenuPresentationHandler: ((NSMenu, NSStatusItem) -> Void)?
+    /// Tests can intercept the New Meeting quick-chooser menu without popping UI.
+    var newMeetingMenuPresentationHandler: ((NSMenu) -> Void)?
     /// True when the active display has no visible resting notch or floating pill,
     /// so the menu bar item should display the upcoming meeting summary directly.
     var isRestingSurfaceSuppressed: (() -> Bool)?
@@ -54,6 +56,9 @@ final class StatusBarController: NSObject {
         app.openMenuHandler = { [weak self] in
             self?.showOpenMenu()
         }
+        app.chooseNewMeetingServiceHandler = { [weak self] in
+            self?.showNewMeetingServicePicker()
+        }
         buildContextMenu()
         render()
     }
@@ -62,6 +67,7 @@ final class StatusBarController: NSObject {
         started = false
         app.removeChangeObserver(self)
         app.openMenuHandler = nil
+        app.chooseNewMeetingServiceHandler = nil
         stackedHost?.removeFromSuperview()
         stackedHost = nil
         NSStatusBar.system.removeStatusItem(statusItem)
@@ -236,6 +242,59 @@ final class StatusBarController: NSObject {
         contextMenu.popUp(positioning: nil, at: location, in: nil)
     }
 
+    func showNewMeetingServicePicker() {
+        let menu = buildNewMeetingServiceMenu()
+        if let newMeetingMenuPresentationHandler {
+            newMeetingMenuPresentationHandler(menu)
+            return
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    func buildNewMeetingServiceMenu() -> NSMenu {
+        let menu = NSMenu(title: "New Meeting")
+        for service in CreateMeetingServices.quickPickServices {
+            let item = NSMenuItem(
+                title: service.displayName,
+                action: #selector(createMeetingForRepresentedService(_:)),
+                keyEquivalent: ""
+            )
+            item.representedObject = service.rawValue
+            item.target = self
+            menu.addItem(item)
+        }
+        let customURL = app.settings.value(for: .createMeetingServiceUrl)
+        if MeetingOpeningPolicy.creationURL(service: .customURL, customURL: customURL) != nil {
+            let customItem = NSMenuItem(
+                title: CreateMeetingServices.customURL.displayName,
+                action: #selector(createMeetingForRepresentedService(_:)),
+                keyEquivalent: ""
+            )
+            customItem.representedObject = CreateMeetingServices.customURL.rawValue
+            customItem.target = self
+            menu.addItem(customItem)
+        }
+        menu.addItem(NSMenuItem.separator())
+        let defaultMenu = NSMenu(title: "Set Default")
+        for service in CreateMeetingServices.quickPickServices {
+            let item = NSMenuItem(
+                title: service.displayName,
+                action: #selector(setDefaultAndCreateMeeting(_:)),
+                keyEquivalent: ""
+            )
+            item.representedObject = service.rawValue
+            item.target = self
+            defaultMenu.addItem(item)
+        }
+        let defaultParent = NSMenuItem(title: "Always Use…", action: nil, keyEquivalent: "")
+        defaultParent.submenu = defaultMenu
+        menu.addItem(defaultParent)
+        let settingsItem = NSMenuItem(title: "Meeting Settings…", action: #selector(settingsFromMenu), keyEquivalent: "")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        return menu
+    }
+
     private func buildContextMenu() {
         let menu = NSMenu(title: "HorizonLens")
         menu.addItem(NSMenuItem(title: "Join Next", action: #selector(joinFromMenu), keyEquivalent: ""))
@@ -264,6 +323,16 @@ final class StatusBarController: NSObject {
     @objc private func joinFromMenu(_ sender: Any) { joinNext() }
     @objc private func newMeetingFromMenu(_ sender: Any) {
         app.newMeetingFromUI()
+    }
+    @objc private func createMeetingForRepresentedService(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let service = CreateMeetingServices(rawValue: raw) else { return }
+        app.newMeetingFromUI(service: service, setAsDefault: false)
+    }
+    @objc private func setDefaultAndCreateMeeting(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let service = CreateMeetingServices(rawValue: raw) else { return }
+        app.newMeetingFromUI(service: service, setAsDefault: true)
     }
     @objc private func clipboardFromMenu(_ sender: Any) {
         app.openClipboardFromUI()
