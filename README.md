@@ -52,9 +52,9 @@ curl -fsSL https://raw.githubusercontent.com/xdanny/HorizonLens/main/scripts/ins
 curl -fsSL https://raw.githubusercontent.com/xdanny/HorizonLens/main/scripts/install.sh | bash -s -- --demo
 ```
 
-### Option 2: Download a Prebuilt `.dmg`
+### Option 2: Download a `.dmg` (When Published on GitHub Releases)
 
-1. Download the latest `HorizonLens-<version>-universal.dmg` from [GitHub Releases](https://github.com/xdanny/HorizonLens/releases).
+1. Download `HorizonLens-<version>-universal.dmg` from [GitHub Releases](https://github.com/xdanny/HorizonLens/releases).
 2. Open the `.dmg` and drag **HorizonLens.app** into **Applications**.
 3. Open **HorizonLens** from `/Applications` or Spotlight.
 
@@ -79,16 +79,16 @@ cd HorizonLens
 
 Hover over the resting notch or pill (or click the menu bar icon) to explore the expanded Island, switch meetings in the agenda, and try keyboard navigation.
 
-### Packaging a `.dmg` Locally
+### Packaging & Publishing a `.dmg` Locally
 
-To build a distributable drag-to-Applications `.dmg`, `.zip`, and `SHA256SUMS.txt` on your Mac:
+To build a distributable drag-to-Applications `.dmg`, `.zip`, and `SHA256SUMS.txt` on your Mac (no CI runners needed):
 
 ```bash
 cd HorizonLens
 ./scripts/package-dmg.sh --release --universal
 ```
 
-Pass `--sign-identity "Developer ID Application: ..."` and `--notarize` (with `APPLE_NOTARY_KEYCHAIN_PROFILE` or `APPLE_ID` + `APPLE_TEAM_ID` + `APPLE_APP_SPECIFIC_PASSWORD`) to sign and notarize for public distribution.
+Pass `--sign-identity "Developer ID Application: ..."` and `--notarize` (with `APPLE_NOTARY_KEYCHAIN_PROFILE` or `APPLE_ID` + `APPLE_TEAM_ID` + `APPLE_APP_SPECIFIC_PASSWORD`) to sign and notarize for public distribution. You can then publish the files in `HorizonLens/dist/` directly with `gh release create v1.0.0 HorizonLens/dist/*`.
 
 ### First-Time Setup & Permissions
 

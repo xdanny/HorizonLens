@@ -357,6 +357,7 @@ final class IslandWindowController: NSObject {
     }
 
     private func configureGlassHost() {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: .zero)
             glass.cornerRadius = 18
@@ -365,23 +366,31 @@ final class IslandWindowController: NSObject {
             glass.contentView = glassContentView
             glassView = glass
         } else {
-            let visual = NSVisualEffectView(frame: .zero)
-            visual.material = .hudWindow
-            visual.blendingMode = .behindWindow
-            visual.state = .active
-            visual.wantsLayer = true
-            visual.layer?.masksToBounds = true
-            visual.layer?.cornerCurve = .continuous
-            glassContentView.translatesAutoresizingMaskIntoConstraints = false
-            visual.addSubview(glassContentView)
-            pin(glassContentView, to: visual)
+            let visual = makeLegacyVisualEffectHost()
             glassView = visual
         }
+        #else
+        glassView = makeLegacyVisualEffectHost()
+        #endif
         glassView.autoresizingMask = [.width, .height]
         glassView.wantsLayer = true
         glassView.layer?.cornerCurve = .continuous
         panel.contentView = glassView
         applyAccessibilityOptions()
+    }
+
+    private func makeLegacyVisualEffectHost() -> NSVisualEffectView {
+        let visual = NSVisualEffectView(frame: .zero)
+        visual.material = .hudWindow
+        visual.blendingMode = .behindWindow
+        visual.state = .active
+        visual.wantsLayer = true
+        visual.layer?.masksToBounds = true
+        visual.layer?.cornerCurve = .continuous
+        glassContentView.translatesAutoresizingMaskIntoConstraints = false
+        visual.addSubview(glassContentView)
+        pin(glassContentView, to: visual)
+        return visual
     }
 
     private func ensureBezelPanel() {
@@ -733,6 +742,7 @@ final class IslandWindowController: NSObject {
     }
 
     private func setGlassRadius(_ radius: CGFloat, animated: Bool) {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let glass = glassView as? NSGlassEffectView
             if animated {
@@ -742,6 +752,7 @@ final class IslandWindowController: NSObject {
             }
             return
         }
+        #endif
         let fromRadius = glassView.layer?.presentation()?.cornerRadius
             ?? glassView.layer?.cornerRadius
             ?? radius
@@ -944,9 +955,13 @@ final class IslandWindowController: NSObject {
     }
 
     private func applyAccessibilityOptions() {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             (glassView as? NSGlassEffectView)?.tintColor = nil
-        } else if let visual = glassView as? NSVisualEffectView {
+            return
+        }
+        #endif
+        if let visual = glassView as? NSVisualEffectView {
             visual.blendingMode = .behindWindow
             visual.material = Self.reduceTransparency ? .windowBackground : .hudWindow
             visual.layer?.backgroundColor = Self.reduceTransparency

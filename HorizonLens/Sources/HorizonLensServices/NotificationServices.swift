@@ -1,6 +1,6 @@
 @preconcurrency import Foundation
 import HorizonLensCore
-import UserNotifications
+@preconcurrency import UserNotifications
 
 public enum NotificationActionIdentifiers {
     public static let join = "JOIN_ACTION"
