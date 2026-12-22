@@ -332,8 +332,8 @@ struct HorizonLensIslandView: View {
             Spacer(minLength: 0)
             IslandIconButton(
                 systemName: "plus",
-                label: "New Meeting",
-                tooltip: app.tooltip(for: .createMeeting, base: "New Meeting")
+                label: app.newMeetingActionTitle,
+                tooltip: app.tooltip(for: .createMeeting, base: app.newMeetingActionTitle)
             ) {
                 app.newMeetingFromUI()
             }

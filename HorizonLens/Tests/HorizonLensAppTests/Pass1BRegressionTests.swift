@@ -177,6 +177,76 @@ final class Pass1BRegressionTests: XCTestCase {
         XCTAssertEqual(EventTimeFormat.show_under_title.displayName, "Show time under title")
         XCTAssertEqual(MeetingOpeningMode.zoomApp.displayName, "Zoom app")
     }
+
+    func testOnboardingSuggestsMeetingServiceFromConnectedCalendarAndUpdatesNewMeetingTitle() async {
+        let now = Date()
+        let googleCal = CalendarModel(title: "Work", id: "google-cal", source: "Google")
+        let exchangeCal = CalendarModel(title: "Team", id: "exchange-cal", source: "Exchange")
+        let meetEvent = EventModel(
+            id: "meet-1",
+            calendar: googleCal,
+            title: "Data Lunch",
+            meetingLink: MeetingLink(service: .googleMeet, url: URL(string: "https://meet.google.com/abc-defg-hij")!),
+            startDate: now.addingTimeInterval(600),
+            endDate: now.addingTimeInterval(2400)
+        )
+
+        // 1. Static suggestion matches live events first, then calendar source.
+        let fromEvents = OnboardingFlowModel.suggestedCreateMeetingService(
+            events: [meetEvent],
+            selectedCalendars: [exchangeCal],
+            provider: .macOSEventKit
+        )
+        XCTAssertEqual(fromEvents?.service, .googleMeet)
+        XCTAssertEqual(fromEvents?.reason, "Matched from your upcoming Google Meet events")
+
+        let fromGoogleSource = OnboardingFlowModel.suggestedCreateMeetingService(
+            events: [],
+            selectedCalendars: [googleCal],
+            provider: .macOSEventKit
+        )
+        XCTAssertEqual(fromGoogleSource?.service, .googleMeet)
+
+        let fromExchangeSource = OnboardingFlowModel.suggestedCreateMeetingService(
+            events: [],
+            selectedCalendars: [exchangeCal],
+            provider: .macOSEventKit
+        )
+        XCTAssertEqual(fromExchangeSource?.service, .microsoftTeams)
+
+        // 2. Full onboarding flow persists the suggested service and validates Custom URL.
+        let fixture = makeFixture()
+        let flow = OnboardingFlowModel(app: fixture.app, hotkeys: GlobalHotkeyManager(handler: fixture.app))
+        await flow.quickConnectMacOSCalendar()
+        XCTAssertEqual(flow.step, .calendarSelection)
+        fixture.app.updateEventSnapshot([meetEvent])
+        flow.advance()
+        XCTAssertEqual(flow.step, .essentials)
+        XCTAssertEqual(flow.createMeetingService, .googleMeet)
+        XCTAssertEqual(fixture.settings.value(for: .createMeetingService), .googleMeet)
+        XCTAssertEqual(fixture.app.newMeetingActionTitle, "New Google Meet")
+        XCTAssertNotNil(flow.suggestedServiceReason)
+
+        // Manual override clears suggestion reason and persists immediately.
+        flow.selectCreateMeetingService(.customURL)
+        XCTAssertNil(flow.suggestedServiceReason)
+        XCTAssertEqual(fixture.app.newMeetingActionTitle, "New Meeting")
+        XCTAssertFalse(flow.canContinue, "Custom URL without a valid address must block continuing")
+
+        flow.updateCreateMeetingCustomURL("https://meet.example.com/room")
+        XCTAssertTrue(flow.canContinue)
+        XCTAssertEqual(fixture.settings.value(for: .createMeetingServiceUrl), "https://meet.example.com/room")
+
+        // Status bar context menu reflects the active New Meeting service live.
+        let statusBar = StatusBarController(app: fixture.app)
+        statusBar.start()
+        defer { statusBar.stop() }
+        flow.selectCreateMeetingService(.googleMeet)
+        fixture.app.redraw()
+        XCTAssertTrue(statusBar.contextMenu?.items.contains { $0.title == "New Google Meet" } == true)
+
+        await fixture.app.stop()
+    }
 }
 
 private struct Pass1BFixture {

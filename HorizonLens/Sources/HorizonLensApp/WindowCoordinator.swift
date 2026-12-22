@@ -103,8 +103,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                     self?.onboardingController?.close()
                 })
             )
-            let window = makeWindow(title: "Set Up HorizonLens", size: NSSize(width: 520, height: 440))
-            window.minSize = NSSize(width: 500, height: 420)
+            let window = makeWindow(title: "Set Up HorizonLens", size: NSSize(width: 540, height: 540))
+            window.minSize = NSSize(width: 520, height: 480)
             window.delegate = self
             window.contentViewController = hosting
             let controller = NSWindowController(window: window)
