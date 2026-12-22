@@ -108,8 +108,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
                     self?.onboardingController?.close()
                 })
             )
-            let window = makeWindow(title: "Set Up HorizonLens", size: NSSize(width: 520, height: 540))
-            window.minSize = NSSize(width: 500, height: 480)
+            let onboardingSize = NSSize(width: 520, height: 560)
+            let window = makeWindow(title: "Set Up HorizonLens", size: onboardingSize)
+            window.minSize = NSSize(width: 500, height: 520)
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.isMovableByWindowBackground = true
@@ -118,8 +119,12 @@ final class WindowCoordinator: NSObject, NSWindowDelegate {
             } else {
                 window.backgroundColor = .windowBackgroundColor
             }
+            if #available(macOS 13.0, *) {
+                hosting.sizingOptions = []
+            }
             window.delegate = self
             window.contentViewController = hosting
+            window.setContentSize(onboardingSize)
             let controller = NSWindowController(window: window)
             controller.contentViewController = hosting
             onboardingController = controller

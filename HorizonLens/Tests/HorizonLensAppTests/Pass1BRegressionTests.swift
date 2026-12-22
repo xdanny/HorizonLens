@@ -308,6 +308,20 @@ final class Pass1BRegressionTests: XCTestCase {
         XCTAssertEqual(flow.step, .success)
         XCTAssertTrue(fixture.app.onboardingCompleted)
 
+        // Verify onboarding window size fits content without clipping the bottom CTA.
+        let freshFixture = makeFixture()
+        let coordinator = WindowCoordinator(app: freshFixture.app)
+        coordinator.showOnboarding()
+        if let window = coordinator.onboardingWindow, let contentView = window.contentView {
+            window.layoutIfNeeded()
+            XCTAssertGreaterThanOrEqual(contentView.bounds.height, 560)
+            XCTAssertLessThanOrEqual(contentView.fittingSize.height, contentView.bounds.height)
+        } else {
+            XCTFail("Expected onboarding window")
+        }
+        coordinator.stop()
+        await freshFixture.app.stop()
+
         controller.stop()
         await fixture.app.stop()
     }

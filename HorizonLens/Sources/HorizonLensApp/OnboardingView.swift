@@ -459,51 +459,52 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            OnboardingBackdrop()
-            VStack(spacing: 0) {
-                stepBar
-                    .padding(.top, 18)
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 16)
-
-                Group {
-                    switch flow.step {
-                    case .welcome:
-                        welcomeStep
-                    case .calendarSource:
-                        calendarSourceStep
-                    case .authorization:
-                        authorizationStep
-                    case .calendarSelection:
-                        CalendarSelectionContent(flow: flow)
-                    case .essentials:
-                        EssentialsContent(flow: flow)
-                    case .success:
-                        successStep
-                    }
-                }
+        VStack(spacing: 0) {
+            stepBar
+                .padding(.top, 10)
                 .padding(.horizontal, 28)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .transition(.opacity)
+                .padding(.bottom, 14)
 
-                if let error = flow.completionError {
-                    Text(error)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 28)
-                        .padding(.bottom, 8)
+            Group {
+                switch flow.step {
+                case .welcome:
+                    welcomeStep
+                case .calendarSource:
+                    calendarSourceStep
+                case .authorization:
+                    authorizationStep
+                case .calendarSelection:
+                    CalendarSelectionContent(flow: flow)
+                case .essentials:
+                    EssentialsContent(flow: flow)
+                case .success:
+                    successStep
                 }
-
-                Divider()
-                    .opacity(0.45)
-
-                footer
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 16)
             }
+            .padding(.horizontal, 28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transition(.opacity)
+
+            if let error = flow.completionError {
+                Text(error)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 8)
+            }
+
+            Divider()
+                .opacity(0.45)
+
+            footer
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
         }
-        .frame(minWidth: 500, minHeight: 480)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            OnboardingBackdrop()
+                .ignoresSafeArea()
+        }
         .animation(reduceMotion ? .linear(duration: 0.12) : .easeInOut(duration: 0.22), value: flow.step)
     }
 
@@ -529,29 +530,29 @@ struct OnboardingView: View {
     // MARK: Step 1 — Welcome
 
     private var welcomeStep: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 16) {
             Spacer(minLength: 4)
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 72, height: 72)
+                    .frame(width: 64, height: 64)
                     .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
                     .accessibilityHidden(true)
 
-                VStack(spacing: 5) {
+                VStack(spacing: 4) {
                     Text("HorizonLens")
-                        .font(.system(size: 25, weight: .bold))
+                        .font(.system(size: 24, weight: .bold))
                         .tracking(-0.5)
                     Text("Your next meeting, floating quietly on Liquid Glass.")
-                        .font(.system(size: 13.5))
+                        .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
             }
 
-            OnboardingGlassCard {
-                VStack(spacing: 12) {
+            OnboardingGlassCard(padding: 13) {
+                VStack(spacing: 10) {
                     featureRow(
                         icon: "macbook",
                         title: "Notch & Menu Bar",
