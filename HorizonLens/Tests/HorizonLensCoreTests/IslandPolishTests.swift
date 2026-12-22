@@ -131,6 +131,63 @@ final class IslandPolishTests: XCTestCase {
         XCTAssertTrue(SettingsKey.islandHoverToExpand.defaultValue)
         XCTAssertEqual(SettingsKey.islandHoverDelayMs.defaultValue, 180)
         XCTAssertTrue(SettingsKey.hideIslandInFullScreen.defaultValue)
+        XCTAssertFalse(SettingsKey.showFloatingPillOnNotchlessDisplays.defaultValue)
         XCTAssertEqual(SettingsKey.alertPresentationStyle.defaultValue, .island)
+    }
+
+    func testNotchlessAnchorXPositionsUnderStatusButtonAndClampsToScreenEdges() {
+        let screen = Fixtures.rect(0, 0, 2560, 1440)
+        let notchless = MacDisplayCutoutGeometry.notchlessDisplay(menuBarHeight: 28)
+
+        // Centered under a status button with room on both sides.
+        let midAnchored = IslandGeometryResolver.mountingFrame(
+            for: notchless,
+            state: .expanded,
+            screenRect: screen,
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil,
+            useMatteBlackRestingNotch: true,
+            anchorX: 1800
+        )
+        XCTAssertEqual(midAnchored.frame.midX, 1800, accuracy: 0.5)
+        XCTAssertEqual(midAnchored.frame.maxY, 1440 - 28 - IslandGeometryResolver.floatingGlassGap, accuracy: 0.5)
+
+        // Right-edge status button clamps with 12 pt trailing margin.
+        let rightAnchored = IslandGeometryResolver.mountingFrame(
+            for: notchless,
+            state: .expanded,
+            screenRect: screen,
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil,
+            useMatteBlackRestingNotch: true,
+            anchorX: 2490
+        )
+        XCTAssertEqual(rightAnchored.frame.maxX, 2560 - 12, accuracy: 0.5)
+
+        // Left-edge status button clamps with 12 pt leading margin.
+        let leftAnchored = IslandGeometryResolver.mountingFrame(
+            for: notchless,
+            state: .expanded,
+            screenRect: screen,
+            auxiliaryTopLeftArea: nil,
+            auxiliaryTopRightArea: nil,
+            useMatteBlackRestingNotch: true,
+            anchorX: 60
+        )
+        XCTAssertEqual(leftAnchored.frame.minX, 12, accuracy: 0.5)
+
+        // Notched MacBooks always anchor to the physical notch, ignoring anchorX.
+        let cutout = Fixtures.rect(660, 944, 192, 38)
+        let notched = MacDisplayCutoutGeometry.bezelNotch(cutoutRect: cutout, menuBarHeight: 38)
+        let notchedExpanded = IslandGeometryResolver.mountingFrame(
+            for: notched,
+            state: .expanded,
+            screenRect: Fixtures.rect(0, 0, 1512, 982),
+            auxiliaryTopLeftArea: Fixtures.rect(0, 944, 660, 38),
+            auxiliaryTopRightArea: Fixtures.rect(852, 944, 660, 38),
+            useMatteBlackRestingNotch: true,
+            anchorX: 1400
+        )
+        XCTAssertEqual(notchedExpanded.frame.midX, cutout.midX, accuracy: 0.5)
     }
 }

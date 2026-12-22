@@ -15,6 +15,7 @@ final class IslandWindowController: NSObject {
     private(set) var bezelPanel: NSPanel?
     private var bezelHostingView: NSHostingView<BezelRestingView>?
     private var geometry: MacDisplayCutoutGeometry
+    private var geometryOverride: MacDisplayCutoutGeometry?
     private(set) var activeScreen: NSScreen?
 
     private var hoverTask: Task<Void, Never>?
@@ -28,6 +29,8 @@ final class IslandWindowController: NSObject {
     private var lastAnchorMode: IslandAnchorScreenMode?
     private var lastUseMatteNotch: Bool?
     private var lastHideRestingNotchWhenIdle: Bool?
+    private var lastShowFloatingPillOnNotchless: Bool?
+    private var lastRestingSurfaceSuppressed: Bool?
     private var lastRestingStatus: RestingStatus?
     private var lastIslandEnabled: Bool?
     private var lastScreenIdentifier: CGDirectDisplayID?
@@ -43,6 +46,19 @@ final class IslandWindowController: NSObject {
     private var mouseMovedMonitors: [Any] = []
     private var ignoreNextPanelResign = false
     var statusButtonRectProvider: (() -> CGRect)?
+    var onRestingSurfaceSuppressionChange: (() -> Void)?
+
+    var isRestingSurfaceSuppressedOnCurrentDisplay: Bool {
+        geometry.isNotchless && !app.settings.value(for: .showFloatingPillOnNotchlessDisplays)
+    }
+
+    func setGeometryForTesting(_ override: MacDisplayCutoutGeometry?) {
+        geometryOverride = override
+        let screen = activeScreen ?? Self.preferredScreen()
+        geometry = override ?? Self.geometry(for: screen)
+        lastAppliedMounting = nil
+        applyMounting(animated: false, activation: nil)
+    }
 
     init(app: AppController) {
         self.app = app
@@ -286,7 +302,7 @@ final class IslandWindowController: NSObject {
            lastAppliedState == .collapsed {
             let screen = Self.preferredScreen(mode: .active)
             activeScreen = screen
-            geometry = Self.geometry(for: screen)
+            geometry = geometryOverride ?? Self.geometry(for: screen)
             lastScreenIdentifier = nil
             lastAppliedMounting = nil
         }
@@ -297,6 +313,8 @@ final class IslandWindowController: NSObject {
         }
 
         let useMatte = app.settings.value(for: .useMatteBlackRestingNotch)
+        let hideWhenIdle = app.settings.value(for: .hideRestingNotchWhenIdle)
+        let showFloatingPill = app.settings.value(for: .showFloatingPillOnNotchlessDisplays)
         let enabled = app.settings.value(for: .islandEnabled)
         let screenChanged = lastScreenIdentifier != Self.displayIdentifier(for: activeScreen)
         let leftWidth = restingLeftContentWidth
@@ -308,6 +326,8 @@ final class IslandWindowController: NSObject {
             || hidePreferenceChanged
             || lastAppliedFullScreenValue != fullScreenCourtesyHidden
             || lastUseMatteNotch != useMatte
+            || lastHideRestingNotchWhenIdle != hideWhenIdle
+            || lastShowFloatingPillOnNotchless != showFloatingPill
             || lastIslandEnabled != enabled
             || screenChanged
             || restingWidthChanged
@@ -326,7 +346,7 @@ final class IslandWindowController: NSObject {
               app.islandState == .collapsed else { return }
         let screen = Self.preferredScreen(mode: .active)
         activeScreen = screen
-        geometry = Self.geometry(for: screen)
+        geometry = geometryOverride ?? Self.geometry(for: screen)
         lastScreenIdentifier = nil
         lastAppliedMounting = nil
     }
@@ -341,7 +361,7 @@ final class IslandWindowController: NSObject {
         let mode = app.settings.value(for: .islandAnchorScreenMode)
         let screen = screenForCurrentMode(mode: mode)
         activeScreen = screen
-        geometry = Self.geometry(for: screen)
+        geometry = geometryOverride ?? Self.geometry(for: screen)
         lastAnchorMode = mode
         lastScreenIdentifier = Self.displayIdentifier(for: screen)
         lastAppliedMounting = nil
@@ -474,10 +494,17 @@ final class IslandWindowController: NSObject {
         let state: IslandState = app.islandState == .settings ? .expanded : app.islandState
         let useMatte = app.settings.value(for: .useMatteBlackRestingNotch)
         let hideWhenIdle = app.settings.value(for: .hideRestingNotchWhenIdle)
+        let showFloatingPillOnNotchless = app.settings.value(for: .showFloatingPillOnNotchlessDisplays)
         let enabled = app.settings.value(for: .islandEnabled)
         let restingStatus = app.restingStatus
         let leftContentWidth = restingLeftContentWidth
         let rightContentWidth = restingRightContentWidth
+        let buttonRect = statusButtonRect
+        let useStatusButtonAnchor = geometry.isNotchless
+            && !showFloatingPillOnNotchless
+            && state != .collapsed
+            && buttonRect.width > 0
+            && screen.frame.intersects(buttonRect)
         let mounting = IslandGeometryResolver.mountingFrame(
             for: geometry,
             state: state,
@@ -486,7 +513,8 @@ final class IslandWindowController: NSObject {
             auxiliaryTopRightArea: screen.auxiliaryTopRightArea,
             useMatteBlackRestingNotch: useMatte,
             leftContentWidth: leftContentWidth,
-            rightContentWidth: rightContentWidth
+            rightContentWidth: rightContentWidth,
+            anchorX: useStatusButtonAnchor ? buttonRect.midX : nil
         )
         let hideForFullScreen = fullScreenCourtesyHidden
             && hideSetting
@@ -495,6 +523,9 @@ final class IslandWindowController: NSObject {
             && app.islandState == .collapsed
             && restingStatus == .idle
             && hideWhenIdle
+        let hideForNotchlessResting = geometry.isNotchless
+            && app.islandState == .collapsed
+            && !showFloatingPillOnNotchless
         let useBezel = !geometry.isNotchless
             && app.islandState == .collapsed
             && useMatte
@@ -504,7 +535,9 @@ final class IslandWindowController: NSObject {
             && screen.auxiliaryTopLeftArea != nil
             && screen.auxiliaryTopRightArea != nil
             && mounting.cutoutWidth > 0
-        let shouldHideAll = !enabled || hideForFullScreen || hideForIdleNotch
+        let shouldHideAll = !enabled || hideForFullScreen || hideForIdleNotch || hideForNotchlessResting
+        let restingSuppressed = isRestingSurfaceSuppressedOnCurrentDisplay
+        let suppressionChanged = lastRestingSurfaceSuppressed != restingSuppressed
         let stateChanged = lastAppliedState != app.islandState
         if stateChanged { cancelHover() }
         let mountingChanged = lastAppliedMounting != mounting
@@ -512,6 +545,7 @@ final class IslandWindowController: NSObject {
             || lastHideIslandInFullScreen != hideSetting
             || lastUseMatteNotch != useMatte
             || lastHideRestingNotchWhenIdle != hideWhenIdle
+            || lastShowFloatingPillOnNotchless != showFloatingPillOnNotchless
             || lastRestingStatus != restingStatus
             || lastIslandEnabled != enabled
             || lastRestingLeftContentWidth != leftContentWidth
@@ -542,11 +576,16 @@ final class IslandWindowController: NSObject {
         lastHideIslandInFullScreen = hideSetting
         lastUseMatteNotch = useMatte
         lastHideRestingNotchWhenIdle = hideWhenIdle
+        lastShowFloatingPillOnNotchless = showFloatingPillOnNotchless
+        lastRestingSurfaceSuppressed = restingSuppressed
         lastRestingStatus = restingStatus
         lastIslandEnabled = enabled
         lastRestingLeftContentWidth = leftContentWidth
         lastRestingRightContentWidth = rightContentWidth
         lastScreenIdentifier = Self.displayIdentifier(for: screen)
+        if suppressionChanged {
+            onRestingSurfaceSuppressionChange?()
+        }
 
         let shouldMakeKey = activation == .explicit && app.islandState == .expanded && !shouldHideAll
         let panelVisible = panel.isVisible && panel.alphaValue > 0.01
@@ -661,8 +700,10 @@ final class IslandWindowController: NSObject {
         if #available(macOS 26.0, *) {
             if !useBezel {
                 if !panelVisible {
-                    panel.setFrame(bezelPanel?.frame ?? mounting.frame, display: false)
-                    setGlassRadius(previousMounting?.outerRadius ?? mounting.outerRadius, animated: false)
+                    let startFrame = bezelVisible ? (bezelPanel?.frame ?? mounting.frame) : mounting.frame
+                    let startRadius = bezelVisible ? (previousMounting?.outerRadius ?? mounting.outerRadius) : mounting.outerRadius
+                    panel.setFrame(startFrame, display: false)
+                    setGlassRadius(startRadius, animated: false)
                 }
                 panel.alphaValue = 1
                 if shouldMakeKey {

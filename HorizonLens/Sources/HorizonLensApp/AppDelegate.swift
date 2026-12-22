@@ -139,6 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppIntentBridgeProvidi
         islandController.statusButtonRectProvider = { [weak statusController] in
             statusController?.statusButtonScreenRect ?? .zero
         }
+        statusController.isRestingSurfaceSuppressed = { [weak islandController] in
+            islandController?.isRestingSurfaceSuppressedOnCurrentDisplay ?? false
+        }
+        islandController.onRestingSurfaceSuppressionChange = { [weak statusController] in
+            statusController?.render()
+        }
         let localization = LocalizationService(language: settings.value(for: .preferredLanguage))
         let windowCoordinator = WindowCoordinator(
             app: controller,
