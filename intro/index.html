@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HorizonLens • On Cue</title>
+<style>
+*{margin:0}body{background:#030408;overflow:hidden}#root,canvas{display:block;width:1920px;height:1080px;overflow:hidden;position:relative}
+</style>
+<script src="assets/gsap.min.js"></script>
+</head>
+<body>
+<main id="root" data-composition-id="root" data-width="1920" data-height="1080" data-duration="20" data-start="0" data-fps="60">
+<canvas data-layout-allow-overflow="true" id="film" width="1920" height="1080" aria-label="HorizonLens, a meeting agenda and alert on two Mac displays"></canvas>
+<img id="sky" src="assets/pacific.png" alt="" hidden>
+<img id="day" src="assets/alpine.png" alt="" hidden>
+<audio id="score" data-start="0" data-duration="20" data-track-index="1" src="assets/pacific.wav" preload="auto"></audio>
+</main>
+<script src="source/film.js"></script>
+</body></html>

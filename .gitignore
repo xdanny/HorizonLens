@@ -1,0 +1,11 @@
+.DS_Store
+reference/
+HorizonLens/.build/
+HorizonLens/build/
+intro/node_modules/
+intro/frames/
+intro/.hyperframes/
+intro/.work/
+intro/.*.hf-transaction-*/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/

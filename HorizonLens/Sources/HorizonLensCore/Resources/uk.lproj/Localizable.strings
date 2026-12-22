@@ -1,0 +1,20 @@
+/* HorizonLens Ukrainian localization catalog. */
+"settings.general" = "Загальні";
+"settings.calendars" = "Календарі";
+"settings.meetingOpening" = "Відкриття зустрічей";
+"settings.menuBar" = "Рядок меню та острів";
+"settings.notifications" = "Сповіщення";
+"settings.advanced" = "Розширені";
+"settings.setup" = "Налаштування";
+"settings.experience" = "Враження";
+"onboarding.welcome" = "Ласкаво просимо до Horizon Lens";
+"onboarding.calendarSource" = "Виберіть джерело календаря";
+"onboarding.authorization" = "Дозвіл на доступ до календаря";
+"onboarding.calendarSelection" = "Виберіть календарі";
+"onboarding.essentials" = "Основне";
+"onboarding.success" = "Усе готово";
+"shortcuts.createMeeting" = "Створити зустріч";
+"shortcuts.openMenu" = "Відкрити меню";
+"shortcuts.joinEvent" = "Приєднатися до найближчої зустрічі";
+"shortcuts.openClipboard" = "Відкрити зустріч із буфера обміну";
+"shortcuts.toggleMeetingTitleVisibility" = "Показати або приховати назву зустрічі";

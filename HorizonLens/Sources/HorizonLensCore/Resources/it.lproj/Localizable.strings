@@ -1,0 +1,18 @@
+/* HorizonLens English localization catalog. */
+"settings.general" = "General";
+"settings.calendars" = "Calendars";
+"settings.meetingOpening" = "Meeting Opening";
+"settings.menuBar" = "Menu Bar & Island";
+"settings.notifications" = "Notifications";
+"settings.advanced" = "Advanced";
+"onboarding.welcome" = "Welcome to Horizon Lens";
+"onboarding.calendarSource" = "Choose a calendar source";
+"onboarding.authorization" = "Authorize Calendar Access";
+"onboarding.calendarSelection" = "Select Calendars";
+"onboarding.essentials" = "Essentials";
+"onboarding.success" = "You’re Ready";
+"shortcuts.createMeeting" = "Create Meeting";
+"shortcuts.openMenu" = "Open Menu";
+"shortcuts.joinEvent" = "Join Nearest Meeting";
+"shortcuts.openClipboard" = "Open Meeting from Clipboard";
+"shortcuts.toggleMeetingTitleVisibility" = "Toggle Meeting Name Visibility";
