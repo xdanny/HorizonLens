@@ -16,11 +16,19 @@ private final class Round3CalendarProvider: CalendarProvider, @unchecked Sendabl
     let id = CalendarProviderID.macOSEventKit
     let calendar = CalendarModel(title: "Work", id: "calendar", source: "Test")
     var events: [EventModel]
+    var failFetches = false
 
-    init(events: [EventModel]) { self.events = events }
+    init(events: [EventModel], failFetches: Bool = false) {
+        self.events = events
+        self.failFetches = failFetches
+    }
     func refreshSources() async {}
-    func fetchCalendars() async throws -> [CalendarModel] { [calendar] }
+    func fetchCalendars() async throws -> [CalendarModel] {
+        if failFetches { throw NSError(domain: "Offline", code: -1009) }
+        return [calendar]
+    }
     func fetchEvents(for calendars: [CalendarModel], from: Date, to: Date) async throws -> [EventModel] {
+        if failFetches { throw NSError(domain: "Offline", code: -1009) }
         let ids = Set(calendars.map(\.id))
         return events.filter { ids.contains($0.calendar.id) }
     }
@@ -260,6 +268,69 @@ final class Round3ShipFixTests: XCTestCase {
         app.updateEventSnapshot([])
         settings.set(true, for: .hideMeetingTitle)
         await app.reconcileNotifications()
+        XCTAssertNil(sink.requests.first { $0.identifier == NotificationActionIdentifiers.snoozeRequestIdentifier })
+
+        await app.stop()
+    }
+
+    func testOfflineRestartPreservesSnoozeDeadlineAndRedactsTitleUntilConfirmed() async {
+        let start = Date()
+        let event = round3Event(id: "offline-snooze-1", start: start.addingTimeInterval(1800), title: "Confidential Board Sync")
+        let sink = Round3NotificationSink()
+        let initialSnooze = SnoozeService(sink: sink)
+        let snoozed = await initialSnooze.snooze(
+            event: event,
+            action: .snooze5Minutes,
+            now: start,
+            title: "Confidential Board Sync"
+        )
+        XCTAssertTrue(snoozed)
+
+        // Simulate app restart 2 minutes later while the calendar provider is offline.
+        let restartTime = start.addingTimeInterval(120)
+        let settings = InMemorySettingsStore()
+        settings.set(["calendar"], for: .selectedCalendarIDs)
+        let clock = Round3Clock(now: restartTime)
+        let offlineProvider = Round3CalendarProvider(events: [event], failFetches: true)
+        let coordinator = CalendarCoordinator(
+            provider: offlineProvider,
+            selectedCalendarIDs: ["calendar"],
+            clock: clock,
+            refreshThrottle: 0
+        )
+        let scheduler = NotificationScheduler(sink: sink, clock: clock, settingsStore: settings, observesSettings: false)
+        let app = AppController(
+            calendarCoordinator: coordinator,
+            settings: settings,
+            opener: SystemMeetingOpener(workspace: Round3Workspace(), messageCenter: Round3MessageCenter()),
+            notificationScheduler: scheduler,
+            snoozeService: SnoozeService(sink: sink),
+            clock: clock
+        )
+
+        await app.refresh()
+        XCTAssertTrue(app.providerHealth.isStale)
+
+        // Pending snooze must be preserved with its original 180 s remaining deadline and a redacted title.
+        let offlineRequest = sink.requests.first { $0.identifier == NotificationActionIdentifiers.snoozeRequestIdentifier }
+        XCTAssertNotNil(offlineRequest, "Offline restart must not delete a pending snooze")
+        XCTAssertEqual(offlineRequest?.content.title, "Meeting")
+        let remaining = (offlineRequest?.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval ?? 0
+        XCTAssertEqual(remaining, 180, accuracy: 0.5, "Original snooze deadline must be preserved")
+
+        // When provider comes back online 30 s later and confirms the event still exists, title restores with 150 s left.
+        clock.now = restartTime.addingTimeInterval(30)
+        offlineProvider.failFetches = false
+        await app.refresh()
+        XCTAssertFalse(app.providerHealth.isStale)
+        let restoredRequest = sink.requests.first { $0.identifier == NotificationActionIdentifiers.snoozeRequestIdentifier }
+        XCTAssertEqual(restoredRequest?.content.title, "Confidential Board Sync")
+        let restoredRemaining = (restoredRequest?.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval ?? 0
+        XCTAssertEqual(restoredRemaining, 150, accuracy: 0.5)
+
+        // When a subsequent authoritative refresh confirms the event was deleted, the snooze is cancelled.
+        offlineProvider.events = []
+        await app.refresh()
         XCTAssertNil(sink.requests.first { $0.identifier == NotificationActionIdentifiers.snoozeRequestIdentifier })
 
         await app.stop()

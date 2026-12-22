@@ -151,11 +151,18 @@ public enum NotificationRequestFactory {
         content.categoryIdentifier = NotificationActionIdentifiers.snoozeEventCategory
         content.threadIdentifier = "horizonlens"
         content.interruptionLevel = .timeSensitive
-        content.userInfo = ["eventID": event.id]
-        let interval = action.seconds.map { Double($0) }
-            ?? max(event.startDate.timeIntervalSince(now), 0)
+        let interval = max(
+            action.seconds.map { Double($0) }
+                ?? max(event.startDate.timeIntervalSince(now), 0),
+            0.5
+        )
+        let fireDate = now.addingTimeInterval(interval)
+        content.userInfo = [
+            "eventID": event.id,
+            "snoozeFireDate": fireDate.timeIntervalSince1970
+        ]
         let trigger = UNTimeIntervalNotificationTrigger(
-            timeInterval: max(interval, 0.5),
+            timeInterval: interval,
             repeats: false
         )
         return UNNotificationRequest(
@@ -873,10 +880,16 @@ public final class SnoozeService {
         }
     }
 
-    /// Rewrites only the pending snooze request, preserving its original trigger and
-    /// all plan/delivered notifications. The title provider supplies privacy-safe text.
+    /// Rewrites only the pending snooze request, preserving its original deadline and
+    /// all plan/delivered notifications. When `authoritativeInventory` is `false` (for example,
+    /// after an offline restart or failed calendar refresh), a snooze whose event is absent is
+    /// kept at its original deadline with a redacted title until a successful refresh confirms
+    /// whether the event still exists.
     public func rewritePendingTitles(
         events: [EventModel],
+        authoritativeInventory: Bool = true,
+        redactedTitle: String = "Meeting",
+        now: Date = Date(),
         titleFor: (EventModel) -> String
     ) async {
         let pending = await sink.pendingRequests()
@@ -884,12 +897,22 @@ public final class SnoozeService {
             guard let eventID = request.content.userInfo["eventID"] as? String else {
                 continue
             }
-            guard let event = events.first(where: { $0.id == eventID }) else {
-                // Cancel orphaned snoozes whose calendar or event was removed so private titles never leak.
+            let updatedTitle: String
+            if let event = events.first(where: { $0.id == eventID }) {
+                updatedTitle = titleFor(event)
+            } else if authoritativeInventory {
+                // Cancel orphaned snoozes whose calendar or event was confirmed removed so private titles never leak.
+                sink.removePending(identifiers: [request.identifier])
+                continue
+            } else {
+                // Provider is offline or stale: keep the original deadline, but redact the title until confirmed.
+                updatedTitle = redactedTitle
+            }
+
+            guard let trigger = Self.preservedTrigger(for: request, now: now) else {
                 sink.removePending(identifiers: [request.identifier])
                 continue
             }
-            let updatedTitle = titleFor(event)
             guard request.content.title != updatedTitle,
                   let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
                 continue
@@ -898,7 +921,7 @@ public final class SnoozeService {
             let replacement = UNNotificationRequest(
                 identifier: request.identifier,
                 content: content,
-                trigger: request.trigger
+                trigger: trigger
             )
             do {
                 try await sink.add(replacement)
@@ -907,6 +930,21 @@ public final class SnoozeService {
                 continue
             }
         }
+    }
+
+    private static func preservedTrigger(
+        for request: UNNotificationRequest,
+        now: Date
+    ) -> UNNotificationTrigger? {
+        if let deadlineTimestamp = request.content.userInfo["snoozeFireDate"] as? Double {
+            let remaining = Date(timeIntervalSince1970: deadlineTimestamp).timeIntervalSince(now)
+            guard remaining > 0 else { return nil }
+            return UNTimeIntervalNotificationTrigger(
+                timeInterval: max(remaining, 0.5),
+                repeats: false
+            )
+        }
+        return request.trigger
     }
 }
 

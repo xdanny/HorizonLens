@@ -31,8 +31,10 @@ Calendar popups and cluttered menu bars pull you out of flow. HorizonLens keeps 
 
 ### Requirements
 
-- **macOS 12 Monterey or later** *(macOS 26 Tahoe for native Liquid Glass; translucent vibrancy on macOS 12–15)*
-- **Xcode Command Line Tools** *(for building locally: `xcode-select --install`)*
+- **Running HorizonLens (`.app` / `.dmg`):** **macOS 12 Monterey or later** *(native Liquid Glass on macOS 26 Tahoe; translucent vibrancy on macOS 12–15)*
+- **Building from source / One-Line Installer:** **macOS 14.5 Sonoma or later** with **Swift 6.0+** *(Xcode 16+ or Command Line Tools for Xcode 16+: `xcode-select --install`)*
+
+> **On macOS 12–14.4?** Use a prebuilt `.dmg` from [GitHub Releases](https://github.com/xdanny/HorizonLens/releases) rather than building from source, because Swift 6 requires Xcode 16+ (macOS 14.5+).
 
 ### Option 1: One-Line Clean Install *(Recommended)*
 
