@@ -27,6 +27,8 @@ final class IslandWindowController: NSObject {
     private var lastAppliedFullScreenValue: Bool?
     private var lastAnchorMode: IslandAnchorScreenMode?
     private var lastUseMatteNotch: Bool?
+    private var lastHideRestingNotchWhenIdle: Bool?
+    private var lastRestingStatus: RestingStatus?
     private var lastIslandEnabled: Bool?
     private var lastScreenIdentifier: CGDirectDisplayID?
     private var lastHideIslandInFullScreen: Bool?
@@ -432,18 +434,18 @@ final class IslandWindowController: NSObject {
         switch app.restingStatus {
         case .idle:
             serviceName = "Clear"
-            iconAllowance = 18
+            iconAllowance = 26
         case .issue:
             serviceName = "Setup"
-            iconAllowance = 18
+            iconAllowance = 22
         default:
             serviceName = app.restingServiceName
-            iconAllowance = 12
+            iconAllowance = 20
         }
         return IslandTextMetrics.measuredWidth(
             serviceName,
             font: NSFont.systemFont(ofSize: 11, weight: .medium)
-        ) + iconAllowance
+        ) + iconAllowance + 12
     }
 
     private var restingRightContentWidth: CGFloat {
@@ -453,7 +455,7 @@ final class IslandWindowController: NSObject {
         return IslandTextMetrics.measuredWidth(
             countdown,
             font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        )
+        ) + 12
     }
 
     private func applyMounting(animated: Bool, activation: IslandActivationSource?) {
@@ -471,7 +473,9 @@ final class IslandWindowController: NSObject {
         let previousMounting = lastAppliedMounting
         let state: IslandState = app.islandState == .settings ? .expanded : app.islandState
         let useMatte = app.settings.value(for: .useMatteBlackRestingNotch)
+        let hideWhenIdle = app.settings.value(for: .hideRestingNotchWhenIdle)
         let enabled = app.settings.value(for: .islandEnabled)
+        let restingStatus = app.restingStatus
         let leftContentWidth = restingLeftContentWidth
         let rightContentWidth = restingRightContentWidth
         let mounting = IslandGeometryResolver.mountingFrame(
@@ -487,21 +491,28 @@ final class IslandWindowController: NSObject {
         let hideForFullScreen = fullScreenCourtesyHidden
             && hideSetting
             && app.islandState == .collapsed
+        let hideForIdleNotch = !geometry.isNotchless
+            && app.islandState == .collapsed
+            && restingStatus == .idle
+            && hideWhenIdle
         let useBezel = !geometry.isNotchless
             && app.islandState == .collapsed
             && useMatte
             && !hideForFullScreen
+            && !hideForIdleNotch
             && enabled
             && screen.auxiliaryTopLeftArea != nil
             && screen.auxiliaryTopRightArea != nil
             && mounting.cutoutWidth > 0
-        let shouldHideAll = !enabled || hideForFullScreen
+        let shouldHideAll = !enabled || hideForFullScreen || hideForIdleNotch
         let stateChanged = lastAppliedState != app.islandState
         if stateChanged { cancelHover() }
         let mountingChanged = lastAppliedMounting != mounting
         let preferenceChanged = lastAppliedFullScreenValue != fullScreenCourtesyHidden
             || lastHideIslandInFullScreen != hideSetting
             || lastUseMatteNotch != useMatte
+            || lastHideRestingNotchWhenIdle != hideWhenIdle
+            || lastRestingStatus != restingStatus
             || lastIslandEnabled != enabled
             || lastRestingLeftContentWidth != leftContentWidth
             || lastRestingRightContentWidth != rightContentWidth
@@ -530,6 +541,8 @@ final class IslandWindowController: NSObject {
         lastAppliedFullScreenValue = fullScreenCourtesyHidden
         lastHideIslandInFullScreen = hideSetting
         lastUseMatteNotch = useMatte
+        lastHideRestingNotchWhenIdle = hideWhenIdle
+        lastRestingStatus = restingStatus
         lastIslandEnabled = enabled
         lastRestingLeftContentWidth = leftContentWidth
         lastRestingRightContentWidth = rightContentWidth

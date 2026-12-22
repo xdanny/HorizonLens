@@ -118,6 +118,7 @@ public protocol EventKitBackend: Sendable {
 
 public extension EventKitBackend {
     func cancelPendingOperations() async {}
+    func refreshSources() async {}
 }
 
 public final class EventKitCalendarProvider: CalendarProvider, Sendable {
@@ -139,7 +140,7 @@ public final class EventKitCalendarProvider: CalendarProvider, Sendable {
     }
 
     public func refreshSources() async {
-        // EventKit store-change observation belongs to the application lifecycle adapter.
+        await backend.refreshSources()
     }
 
     public func fetchCalendars() async throws -> [CalendarModel] {
@@ -267,7 +268,7 @@ public actor SystemEventKitBackend: EventKitBackend {
     }
 
     public func requestPermission() async -> EventKitPermissionState {
-        await withCheckedContinuation { continuation in
+        let status: EventKitPermissionState = await withCheckedContinuation { continuation in
             if #available(macOS 14.0, *) {
                 eventStore.requestFullAccessToEvents { _, _ in
                     continuation.resume(returning: Self.mapAuthorizationStatus(EKEventStore.authorizationStatus(for: .event)))
@@ -278,6 +279,17 @@ public actor SystemEventKitBackend: EventKitBackend {
                 }
             }
         }
+        if status.canReadEvents {
+            // Freshly granted EventKit access requires resetting the existing store so
+            // calendar sources populate on the very first fetch.
+            eventStore.reset()
+            eventStore.refreshSourcesIfNecessary()
+        }
+        return status
+    }
+
+    public func refreshSources() {
+        eventStore.refreshSourcesIfNecessary()
     }
 
     public func fetchCalendars() throws -> [EventKitCalendarSnapshot] {

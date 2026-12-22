@@ -18,6 +18,7 @@ struct MenuBarSettingsTab: View {
                     }
                 }
                 Toggle("Fuse resting notch with bezel", isOn: settingsBinding(app, .useMatteBlackRestingNotch))
+                Toggle("Hide notch wings when clear", isOn: settingsBinding(app, .hideRestingNotchWhenIdle))
                 Toggle("Expand Island on hover", isOn: settingsBinding(app, .islandHoverToExpand))
                 Picker("Hover delay", selection: settingsBinding(app, .islandHoverDelayMs)) {
                     ForEach([100, 180, 300, 500], id: \.self) { delay in

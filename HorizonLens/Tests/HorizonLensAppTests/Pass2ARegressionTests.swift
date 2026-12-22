@@ -10,7 +10,10 @@ import HorizonLensServices
 @MainActor
 final class Pass2ARegressionTests: XCTestCase {
     func testDefaultDesktopCourtesyStaysVisible() async {
-        let fixture = makePass2AFixture()
+        let now = Date()
+        let event = pass2AEvent(id: "courtesy-event", service: .googleMeet, start: now.addingTimeInterval(1800))
+        let fixture = makePass2AFixture(events: [event], now: now)
+        await fixture.app.refresh()
         XCTAssertTrue(fixture.settings.value(for: .hideIslandInFullScreen))
         guard let screen = NSScreen.screens.first else {
             XCTFail("A real desktop screen is required")
@@ -35,6 +38,28 @@ final class Pass2ARegressionTests: XCTestCase {
         fixture.settings.set(true, for: .hideIslandInFullScreen)
         fixture.app.redraw()
         await pass2ASettle(0.05)
+        XCTAssertTrue(Self.visibleRestingWindow(controller)?.isVisible == true)
+        await fixture.app.stop()
+    }
+
+    func testIdleNotchHidesWingsWhenEnabledAndReappearsForMeeting() async {
+        let now = Date()
+        let fixture = makePass2AFixture(events: [], now: now)
+        XCTAssertTrue(fixture.settings.value(for: .hideRestingNotchWhenIdle))
+        let controller = IslandWindowController(app: fixture.app)
+        controller.start()
+        defer { controller.stop() }
+        await pass2ASettle(0.1)
+
+        let screen = controller.activeScreen ?? NSScreen.screens.first
+        let isNotched = screen.map { !IslandWindowController.geometry(for: $0).isNotchless } ?? false
+        if isNotched {
+            XCTAssertNil(Self.visibleRestingWindow(controller), "Notched display should hide resting wings when no meetings are upcoming")
+        }
+
+        let event = pass2AEvent(id: "arriving-event", service: .zoom, start: now.addingTimeInterval(900))
+        fixture.app.updateEventSnapshot([event])
+        await pass2ASettle(0.1)
         XCTAssertTrue(Self.visibleRestingWindow(controller)?.isVisible == true)
         await fixture.app.stop()
     }

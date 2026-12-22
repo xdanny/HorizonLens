@@ -110,6 +110,8 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
             loadDemoMeetings()
             return
         }
+        calendarCoordinator.updateDateRange(calendarDateRange)
+        await eventKitProvider?.refreshSources()
         await calendarCoordinator.requestRefresh()
         syncSnapshot()
         dismissalStore.reconcile(events: rawEvents, now: now)
@@ -450,6 +452,21 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
         notifyChange()
     }
 
+    public func setCalendarsSelected(_ ids: Set<String>) async {
+        let allIDs = Set(calendars.map(\.id)).union(selectedCalendarIDs)
+        for id in allIDs {
+            calendarCoordinator.applyCalendarSelection(id, selected: ids.contains(id))
+        }
+        notificationScheduler.invalidateAutoJoin()
+        persistActiveProviderSelection()
+        syncSnapshot()
+        notifyChange()
+        await calendarCoordinator.requestRefresh()
+        syncSnapshot()
+        await reconcileNotifications()
+        notifyChange()
+    }
+
     public func changeGoogleAccount() async {
         guard let provider = interactiveProviders[.googleCalendar] else { return }
         await provider.signOut()
@@ -575,7 +592,7 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
         case .screenUnlocked:
             await refresh()
             await notificationScheduler.retryDueActions(now: clock.now)
-        case .wake, .calendarDayChanged, .networkBecameUsable:
+        case .wake, .calendarDayChanged, .networkBecameUsable, .calendarStoreChanged:
             await refresh()
         case .clockOrTimezoneChanged:
             now = clock.now
@@ -741,7 +758,9 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
             SettingsKey.islandHoverDelayMs.rawValue,
             SettingsKey.islandAnchorScreenMode.rawValue,
             SettingsKey.useMatteBlackRestingNotch.rawValue,
-            SettingsKey.islandEnabled.rawValue
+            SettingsKey.hideRestingNotchWhenIdle.rawValue,
+            SettingsKey.islandEnabled.rawValue,
+            SettingsKey.showEventsForPeriod.rawValue
         ]
         let autoJoinKeys: Set<String> = [
             SettingsKey.automaticEventJoin.rawValue,
@@ -766,6 +785,10 @@ public final class AppController: ObservableObject, LifecycleEventHandling, Aler
                         location: self.settings.value(for: .joinEventScriptLocation),
                         enabled: self.settings.value(for: .runJoinEventScript)
                     )
+                }
+                if change.key == SettingsKey.showEventsForPeriod.rawValue {
+                    self.calendarCoordinator.updateDateRange(self.calendarDateRange)
+                    self.performAsync { [weak self] in await self?.refresh() }
                 }
                 self.settingsReconcileGeneration &+= 1
                 let generation = self.settingsReconcileGeneration

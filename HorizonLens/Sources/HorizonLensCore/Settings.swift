@@ -222,6 +222,7 @@ extension SettingsKey where Value == Bool {
     public static let LaunchAtLogin__hasMigrated = SettingsKey(rawValue: "LaunchAtLogin__hasMigrated", defaultValue: false)
     public static let islandEnabled = SettingsKey(rawValue: "islandEnabled", defaultValue: true)
     public static let useMatteBlackRestingNotch = SettingsKey(rawValue: "useMatteBlackRestingNotch", defaultValue: true)
+    public static let hideRestingNotchWhenIdle = SettingsKey(rawValue: "hideRestingNotchWhenIdle", defaultValue: true)
     public static let islandHoverToExpand = SettingsKey(rawValue: "islandHoverToExpand", defaultValue: true)
     public static let hideIslandInFullScreen = SettingsKey(rawValue: "hideIslandInFullScreen", defaultValue: true)
 }

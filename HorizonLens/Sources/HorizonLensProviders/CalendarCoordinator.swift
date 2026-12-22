@@ -104,6 +104,10 @@ public final class CalendarCoordinator: CalendarCoordinating {
 
     public var currentGeneration: UInt64 { generation }
 
+    public func updateDateRange(_ newRange: CalendarDateRange) {
+        dateRange = newRange
+    }
+
     public func hasProvider(_ id: CalendarProviderID) -> Bool {
         providers[id] != nil
     }

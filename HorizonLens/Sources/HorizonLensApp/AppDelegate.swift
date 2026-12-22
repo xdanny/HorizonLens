@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppIntentBridgeProvidi
     private var launchTask: Task<Void, Never>?
     private var minuteTask: Task<Void, Never>?
     private var alertTask: Task<Void, Never>?
+    private var calendarSyncTask: Task<Void, Never>?
     private var initializationFinished = false
     private var reopenPending = false
     private var hotkeyManager: GlobalHotkeyManager?
@@ -54,10 +55,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppIntentBridgeProvidi
             ? .googleCalendar
             : .macOSEventKit
         let selections = Self.providerSelections(from: settings)
+        let initialDateRange: CalendarDateRange = settings.value(for: .showEventsForPeriod) == .today_n_tomorrow
+            ? .todayAndTomorrow
+            : .today
         let coordinator = CalendarCoordinator(
             providers: providers,
             initialProvider: initialProvider,
-            selectedCalendarIDsByProvider: selections
+            selectedCalendarIDsByProvider: selections,
+            dateRange: initialDateRange
         )
         let messageCenter = SystemAppMessageCenter()
         let dismissalStore = DismissalStore(store: settings)
@@ -182,20 +187,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppIntentBridgeProvidi
             self.initializationFinished = true
             if self.reopenPending {
                 self.reopenPending = false
-                self.windowCoordinator?.presentInitialWindow()
+                self.windowCoordinator?.presentReopenWindow()
             }
         }
         startMinuteLoop()
         startAlertLoop()
+        startCalendarSyncLoop()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         launchTask?.cancel()
         minuteTask?.cancel()
         alertTask?.cancel()
+        calendarSyncTask?.cancel()
         launchTask = nil
         minuteTask = nil
         alertTask = nil
+        calendarSyncTask = nil
         controller?.cancelOwnedTasks()
         statusBarController?.stop()
         islandController?.stop()
@@ -218,7 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppIntentBridgeProvidi
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !flag else { return true }
         guard !initializationFinished else {
-            windowCoordinator?.presentInitialWindow()
+            windowCoordinator?.presentReopenWindow()
             return true
         }
         reopenPending = true
@@ -324,6 +332,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppIntentBridgeProvidi
                 if self.controller?.islandState == .alert {
                     self.controller?.redraw()
                 }
+            }
+        }
+    }
+
+    private func startCalendarSyncLoop() {
+        calendarSyncTask?.cancel()
+        calendarSyncTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 300_000_000_000)
+                } catch {
+                    return
+                }
+                await self.controller?.refresh()
             }
         }
     }
