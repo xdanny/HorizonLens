@@ -103,3 +103,9 @@ For contributors working on HorizonLens:
 cd HorizonLens
 swift test -Xswiftc -warnings-as-errors
 ```
+
+---
+
+## License
+
+HorizonLens is released under the [MIT License](LICENSE).
