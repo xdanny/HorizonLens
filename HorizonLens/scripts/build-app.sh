@@ -99,7 +99,13 @@ fi
 # Strip any extended attributes (e.g., Finder metadata / provenance) before signing.
 xattr -cr "$app_bundle" 2>/dev/null || true
 
-codesign_args=(--force --deep --sign "$sign_identity")
+entitlements_file="Resources/HorizonLens.entitlements"
+if [[ ! -f "$entitlements_file" ]]; then
+    echo "Expected entitlements file not found at: $entitlements_file" >&2
+    exit 1
+fi
+
+codesign_args=(--force --deep --sign "$sign_identity" --entitlements "$entitlements_file")
 if [[ "$sign_identity" != "-" ]]; then
     codesign_args+=(--options runtime --timestamp)
 fi
